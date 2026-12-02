@@ -198,6 +198,24 @@ test('Ajustes.LIMITES: rangos y pasos del diseño', () => {
   sinErrores(m);
 });
 
+test('Ajustes.modeloIaValido: acepta niveles clásicos, auto y slugs reales (AGY/T3) y rechaza inválidos', () => {
+  const m = nuevaMaquina();
+  const valido = (expr) => m.lua(`SnetForever.Ajustes.modeloIaValido(${expr})`);
+  for (const ok of [
+    '"haiku"', '"sonnet"', '"opus"', '"auto"',
+    '"gemini-4-carbon-high"', '"claudeAgent/claude-opus-5-5"', '"antigravity:gemini-4.0_pro"',
+    'string.rep("a", 96)',
+  ]) {
+    assert.equal(valido(ok), true, ok);
+  }
+  for (const mal of [
+    '""', 'string.rep("a", 97)', '"bad model"', '"bad;cmd"', '"a\\nb"', 'nil', '123', '{}',
+  ]) {
+    assert.equal(valido(mal), false, mal);
+  }
+  sinErrores(m);
+});
+
 test('Ajustes.set: una clave desconocida da error', () => {
   const m = maquinaPreparada();
   assert.throws(() => m.lua('SnetForever.Ajustes.set("no.existe", 1)'), /clave desconocida/);

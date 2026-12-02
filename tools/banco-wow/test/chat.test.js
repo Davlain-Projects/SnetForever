@@ -1422,3 +1422,76 @@ test('con los cuatro motores el botón sigue «Enviar» e inactivo mientras se e
     sinErrores(m);
   }
 });
+
+test('modelos dinámicos: Claude conserva sus 3 niveles clásicos; AGY y T3 usan los nombres de estado.modelos y refrescan la cabecera con SNF_IA_CABECERA', () => {
+  const m = abierto();
+  const sub = () => m.lua(`${MC}.subtitulo:GetText()`);
+
+  // Claude: aunque estadoApp() trajera modelos, mantiene exactamente los 3 niveles clásicos.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "claude", modelosMotor = "claude",
+    modelos = {{id = "gemini-4-carbon-high", nombre = "Gemini 4 Carbon (High)"}},
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'haiku', texto: 'Rápido (Haiku)' },
+    { valor: 'sonnet', texto: 'Más listo (Sonnet)' },
+    { valor: 'opus', texto: 'El más capaz (Opus)' },
+  ]);
+  assert.equal(m.lua(`${CH}.textoModelo("gemini-4-carbon-high")`), 'Rápido (Haiku)');
+
+  // AGY: lista App (<defecto>) + modelos válidos (filtra slugs inválidos) y muestra el nombre exacto en cabecera.
+  m.lua('SnetForeverPJ.ia.motor = "claude"'); // el motor en vivo de la cabecera manda sobre una respuesta vieja
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "agy", modelosMotor = "agy",
+    modeloDefectoNombre = "Gemini 4 Neon",
+    modelos = {
+      {id = "gemini-4-neon-high", nombre = "Gemini 4 Neon (High)"},
+      {id = "gemini-4-carbon-high", nombre = "Gemini 4 Carbon (High)"},
+      {id = "slug invalido!", nombre = "Ignorar"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'App (Gemini 4 Neon)' },
+    { valor: 'gemini-4-neon-high', texto: 'Gemini 4 Neon (High)' },
+    { valor: 'gemini-4-carbon-high', texto: 'Gemini 4 Carbon (High)' },
+  ]);
+  // Con ia.modelo = "haiku" (de Claude), cae al texto de auto sin quedar vacío.
+  assert.equal(sub(), 'Motor: AGY (Antigravity) · App (Gemini 4 Neon)');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "gemini-4-carbon-high")');
+  assert.equal(m.lua(`${CH}.textoModelo("gemini-4-carbon-high")`), 'Gemini 4 Carbon (High)');
+  assert.equal(sub(), 'Motor: AGY (Antigravity) · Gemini 4 Carbon (High)');
+
+  // T3 Code sin modeloDefectoNombre: primera opción «Por defecto de la app» (y en inglés «App default»).
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "t3", modelosMotor = "t3",
+    modelos = {
+      {id = "claudeAgent/claude-opus-5-5", nombre = "Claude · Claude Opus 5.5"},
+      {id = "antigravity/gemini-4-neon", nombre = "Antigravity · Gemini 4 Neon"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'Por defecto de la app' },
+    { valor: 'claudeAgent/claude-opus-5-5', texto: 'Claude · Claude Opus 5.5' },
+    { valor: 'antigravity/gemini-4-neon', texto: 'Antigravity · Gemini 4 Neon' },
+  ]);
+  // Con ia.modelo todavía en un slug de AGY, cae a «Por defecto de la app».
+  assert.equal(sub(), 'Motor: T3 Code · Por defecto de la app');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claudeAgent/claude-opus-5-5")');
+  assert.equal(sub(), 'Motor: T3 Code · Claude · Claude Opus 5.5');
+
+  // En inglés, «Por defecto de la app» pasa a «App default».
+  m.lua('SnetForever.Ajustes.set("idioma", "en")');
+  assert.equal(m.lua(`${CH}.textoModelo("auto")`), 'App default');
+  assert.equal(sub(), 'Engine: T3 Code · Claude · Claude Opus 5.5');
+
+  // Si modelosMotor no coincide con el motor activo, vuelve a las etiquetas clásicas de respaldo.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "t3", modelosMotor = "agy",
+    modelos = {{id = "gemini-4-neon-high", nombre = "Gemini 4 Neon (High)"}},
+  } end`);
+  assert.equal(m.lua(`${CH}.textoModelo("opus")`), 'Most capable (T3 Code)');
+  sinErrores(m);
+});

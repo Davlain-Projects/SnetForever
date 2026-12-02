@@ -391,6 +391,16 @@ local function guardarMotor(registro)
   end
 end
 
+local function guardarMotorCabecera(estado)
+  local m = type(estado) == "table" and estado.motorNombre or nil
+  if type(m) ~= "string" or esSecreto(m) then
+    return
+  end
+  if MOTORES[m] and guardadoIa() then
+    guardadoIa().motor = m
+  end
+end
+
 -- Texto y nombre en Claude de cada modelo; lo raro se enseña como el rápido, que es lo que manda ia/envio.lua.
 local MODELOS = {
   haiku = {"MODELO_HAIKU", "Haiku"},
@@ -398,10 +408,9 @@ local MODELOS = {
   opus = {"MODELO_OPUS", "Opus"},
 }
 
-function Chat.textoModelo(valor)
+local function textoModeloClasico(valor, m)
   local modelo = MODELOS[valor] or MODELOS.haiku
   local base = L.t(modelo[1])
-  local m = motor()
   if m == "claude" then
     return L.t("MODELO_CON_MOTOR", base, modelo[2])
   elseif m == "codex" then
@@ -412,6 +421,70 @@ function Chat.textoModelo(valor)
     return L.t("MODELO_CON_MOTOR", base, "T3 Code")
   end
   return base
+end
+
+-- Lista dinámica de modelos reales publicada por la app en estadoApp().modelos para el motor activo (nunca para Claude).
+local function modelosDinamicos(m)
+  if m == nil or m == "claude" then
+    return nil
+  end
+  local e = SNF.Buzon.estadoApp()
+  if type(e) ~= "table" or type(e.modelos) ~= "table" or #e.modelos == 0 then
+    return nil
+  end
+  if e.modelosMotor ~= nil and e.modelosMotor ~= m then
+    return nil
+  end
+  local lista = {}
+  for _, item in ipairs(e.modelos) do
+    if type(item) == "table" and Ajustes.modeloIaValido(item.id)
+        and type(item.nombre) == "string" and not esSecreto(item.nombre) and item.nombre ~= "" then
+      lista[#lista + 1] = {valor = item.id, texto = item.nombre}
+    end
+  end
+  if #lista == 0 then
+    return nil
+  end
+  local defectoNombre = type(e.modeloDefectoNombre) == "string" and not esSecreto(e.modeloDefectoNombre)
+      and e.modeloDefectoNombre ~= "" and e.modeloDefectoNombre or nil
+  local textoAuto = defectoNombre and L.t("MODELO_APP_CON_NOMBRE", defectoNombre) or L.t("MODELO_APP_DEFECTO")
+  return lista, textoAuto
+end
+
+function Chat.opcionesModelo()
+  local m = motor()
+  local dinamica, textoAuto = modelosDinamicos(m)
+  if dinamica then
+    local salida = {
+      {valor = "auto", texto = textoAuto},
+    }
+    for _, item in ipairs(dinamica) do
+      salida[#salida + 1] = {valor = item.valor, texto = item.texto}
+    end
+    return salida
+  end
+  local salida = {}
+  for _, valor in ipairs(Ajustes.OPCIONES["ia.modelo"]) do
+    salida[#salida + 1] = {valor = valor, texto = textoModeloClasico(valor, m)}
+  end
+  return salida
+end
+
+function Chat.textoModelo(valor)
+  local m = motor()
+  if m == "claude" or m == nil then
+    return textoModeloClasico(valor, m)
+  end
+  local dinamica, textoAuto = modelosDinamicos(m)
+  if dinamica then
+    for _, item in ipairs(dinamica) do
+      if item.valor == valor then
+        return item.texto
+      end
+    end
+    return textoAuto
+  end
+  return textoModeloClasico(valor, m)
 end
 
 function Chat.textoMotor()
@@ -1968,8 +2041,13 @@ Eventos.escuchar("SNF_IA_MARCADOR_COMBATE", function(pin)
   end
 end)
 
-for _, evento in ipairs({"SNF_IA_APP", "SNF_IA_TIMBRE", "SNF_IA_PROPUESTA", "SNF_IA_PROPUESTA_GUIA", "SNF_IA_MARCAS",
-  "SNF_DIBUJOS_CAMBIADOS"}) do
+Eventos.escuchar("SNF_IA_CABECERA", function(estado)
+  guardarMotorCabecera(estado)
+  pintar()
+end)
+
+for _, evento in ipairs({"SNF_IA_APP", "SNF_IA_TIMBRE", "SNF_IA_PROPUESTA", "SNF_IA_PROPUESTA_GUIA",
+  "SNF_IA_MARCAS", "SNF_DIBUJOS_CAMBIADOS"}) do
   Eventos.escuchar(evento, pintar)
 end
 -- Tarea 15: la propuesta de comercio repinta protegida, como todo lo del comercio.

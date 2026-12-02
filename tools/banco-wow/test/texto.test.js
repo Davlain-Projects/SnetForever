@@ -535,6 +535,10 @@ test('las claves de textos/es.lua y textos/en.lua de este archivo existen en los
     return falta
   end)()`);
   assert.deepEqual(faltan, []);
+  assert.equal(m.lua('SnetForever.L.tablas.es.MODELO_APP_DEFECTO'), 'Por defecto de la app');
+  assert.equal(m.lua('SnetForever.L.tablas.en.MODELO_APP_DEFECTO'), 'App default');
+  assert.equal(m.lua('SnetForever.L.tablas.es.MODELO_APP_CON_NOMBRE'), 'App (%s)');
+  assert.equal(m.lua('SnetForever.L.tablas.en.MODELO_APP_CON_NOMBRE'), 'App (%s)');
   sinErrores(m);
 });
 

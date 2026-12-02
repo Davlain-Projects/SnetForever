@@ -335,7 +335,7 @@ function Envio.enviar(texto)
     v = 1,
     pj = pj,
     idioma = SNF.L.idioma(),
-    modelo = (modelo == "sonnet" or modelo == "opus") and modelo or "haiku", -- lo raro, el rápido
+    modelo = SNF.Ajustes.modeloIaValido(modelo) and modelo or "haiku", -- lo raro, el rápido
     nueva = nuevaPendiente or nil,
     texto = limpio,
     refs = refs,
