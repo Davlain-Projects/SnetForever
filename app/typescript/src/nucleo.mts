@@ -297,8 +297,8 @@ export function crearNucleo({
       const cfg = leerLaConfig();
       return comprobarT3(programasDe.t3, { configT3: cfg?.t3, env: envEfectivo() });
     },
-    claude: () => comprobarClaude(programasDe.claude),
-    codex: () => comprobarCodex(programasDe.codex),
+    claude: () => comprobarClaude(programasDe.claude, { env: envEfectivo() }),
+    codex: () => comprobarCodex(programasDe.codex, { env: envEfectivo() }),
   };
   // La base: una promesa (o la base ya cargada) o una función que la carga. Si no carga, cada turno lo dice con «fallo»;
   // con una función se vuelve a pedir en un turno posterior, como mucho una vez por minuto.
@@ -604,8 +604,8 @@ export function crearNucleo({
   }
 
   function nombreModeloDefecto(activo, cfg, info, catalogo) {
-    if (activo === 'agy') {
-      const mod = typeof cfg?.agy?.modelo === 'string' ? cfg.agy.modelo.trim() : '';
+    if (activo === 'agy' || activo === 'claude' || activo === 'codex') {
+      const mod = typeof cfg?.[activo]?.modelo === 'string' ? cfg[activo].modelo.trim() : '';
       if (!mod) return null;
       const encontrado = catalogo.find((m) => m.id === mod);
       return encontrado ? encontrado.nombre : mod;
@@ -641,7 +641,7 @@ export function crearNucleo({
   //   motor                    'ok' si hay uno listo; con un motor forzado, su estado; en auto sin ninguno en ok, el del
   //                            primer motor instalado (o 'sin_instalar' si ninguno lo está)
   //   motorNombre              'agy' | 't3' | 'claude' | 'codex' (el que se usa, o el forzado); sin él si no hay ninguno
-  //   modelosMotor, modelos, modeloDefectoNombre  catálogo activo para AGY o T3 Code (si tienen catalogoModelos)
+  //   modelosMotor, modelos, modeloDefectoNombre  catálogo activo para cualquiera de los 4 motores (si tiene catalogoModelos)
   function cabecera() {
     const cfg = leerLaConfig();
     const c: Record<string, any> = {
@@ -667,7 +667,7 @@ export function crearNucleo({
       c.motor = instalado ? c[instalado] : 'sin_instalar';
     }
     const activo = c.motorNombre;
-    if (activo === 'agy' || activo === 't3') {
+    if (MOTORES.includes(activo)) {
       const info = estados && typeof estados === 'object' && Object.hasOwn(estados, activo) ? estados[activo] : null;
       const crudo = Array.isArray(info?.catalogoModelos) ? info.catalogoModelos : [];
       const catalogo = crudo

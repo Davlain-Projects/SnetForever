@@ -53,7 +53,9 @@
 //
 // CUENTA (Ruling F4-23). `codex login status` escribe por STDERR: se leen stdout y stderr juntos y solo es 'ok' si el
 // texto entero, recortado, es exactamente una línea «Logged in using ChatGPT» y la salida es 0.
+import * as fsReal from 'node:fs';
 import { existsSync, mkdirSync, renameSync, lstatSync, openSync, readSync, closeSync, readdirSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { join, basename, sep } from 'node:path';
 import { carpetaDatos, leerConfig, sello } from './rutas.mjs';
@@ -68,6 +70,59 @@ const MAX_SALIDA_HERRAMIENTAS = 16 * 1024 * 1024; // con --json, stdout lleva el
 export const MODELOS = ['rapido', 'listo'];
 const ESFUERZO = { rapido: 'low', listo: 'medium' };
 const NOMBRE_MODELO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/; // nunca empieza por «-»: no puede pasar por una opción
+const ALIAS_AUTO = new Set(['auto', 'defecto']);
+const ALIAS_SOLO_CLAUDE = new Set(['haiku', 'sonnet', 'opus', 'fable']);
+const RESPALDO_CATALOGO_CODEX: Array<{ id: string; nombre: string }> = [
+  { id: 'rapido', nombre: 'Codex (Fast)' },
+  { id: 'listo', nombre: 'Codex (Smarter)' },
+];
+
+function esModeloValido(modelo: any): boolean {
+  if (typeof modelo !== 'string' || modelo === '') return false;
+  if (MODELOS.includes(modelo) || ALIAS_AUTO.has(modelo)) return true;
+  if (ALIAS_SOLO_CLAUDE.has(modelo)) return false;
+  return NOMBRE_MODELO.test(modelo);
+}
+
+/**
+ * Lee el catálogo real de modelos de Codex desde `<CODEX_HOME | ~/.codex>/models_cache.json`.
+ * Filtra los modelos visibles (`visibility === 'list'`, o si ninguno lleva `'list'`, `visibility !== 'hide'`)
+ * con slug válido; si no existe o está vacío, devuelve el respaldo `rapido`/`listo`.
+ */
+export function leerCatalogoModelosCodex({
+  env = process.env,
+  fs = fsReal,
+}: {
+  env?: Record<string, string | undefined>;
+  fs?: typeof fsReal;
+} = {}): Array<{ id: string; nombre: string }> {
+  const codexHome = typeof env?.CODEX_HOME === 'string' && env.CODEX_HOME.trim()
+    ? env.CODEX_HOME.trim()
+    : join(env?.USERPROFILE || env?.HOME || homedir(), '.codex');
+  const ruta = join(codexHome, 'models_cache.json');
+  const catalogo: Array<{ id: string; nombre: string }> = [];
+  try {
+    const raw = fs.readFileSync(ruta, 'utf8');
+    const j = JSON.parse(raw);
+    const lista = Array.isArray(j?.models) ? j.models : [];
+    const conList = lista.filter((m: any) => m && typeof m === 'object' && m.visibility === 'list');
+    const elegidos = conList.length > 0
+      ? conList
+      : lista.filter((m: any) => m && typeof m === 'object' && m.visibility !== 'hide');
+    const vistos = new Set<string>();
+    for (const m of elegidos) {
+      const slugCrudo = m.slug ?? m.id;
+      const slug = typeof slugCrudo === 'string' ? slugCrudo.trim() : '';
+      if (!slug || !NOMBRE_MODELO.test(slug) || ALIAS_AUTO.has(slug) || vistos.has(slug)) continue;
+      vistos.add(slug);
+      const nombre = String(m.display_name || m.name || slug).trim() || slug;
+      catalogo.push({ id: slug, nombre });
+    }
+  } catch {
+    // sin models_cache.json o ilegible: se usa el respaldo
+  }
+  return catalogo.length > 0 ? catalogo : RESPALDO_CATALOGO_CODEX.map((m) => ({ ...m }));
+}
 export const MAX_CUARENTENA = 200; // archivos en cuarentena/codex antes de renombrar la carpeta
 const VIEJO_SALIDA = 10 * 60_000; // un resto de datos/salidas con más de 10 min no es de ninguna llamada en curso
 const HERRAMIENTA = /shell|exec|browser|computer|apps?$|plugin|hook|memor|image|agent|skill|tool|sleep|goals|worktree|workspace|stdin|automation|daemon|mcp|mention|realtime|voice|dictation|chat|updates|web|search|code_mode|repl|patch|remote|artifact|undo|copy_file|network|guardian|steer/;
@@ -165,15 +220,29 @@ export async function detectarOpciones(c) {
 }
 
 /**
- * Nombre del modelo de config.codex[modelo]: {valido, nombre}. Vacío o ausente -> {valido: true, nombre: null} (sin -m).
- * Solo vale un texto que case con ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ (nunca empieza por «-»); cualquier otra cosa -> {valido: false, nombre: null}.
+ * Nombre del modelo efectivo para Codex: {valido, nombre}.
+ * - Con 'rapido'/'listo': usa `config.codex[modelo]`, y si está vacío/ausente cae a `config.codex.modelo` (vacío -> sin -m).
+ * - Con 'auto'/'defecto': usa `config.codex.modelo` (vacío -> sin -m).
+ * - Con un slug directo válido (p. ej. `gpt-6.2-sol`): lo devuelve directamente.
+ * Solo vale un texto que case con ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ (nunca empieza por «-»).
  */
 export function nombreModelo(config, modelo) {
+  if (!esModeloValido(modelo)) return { valido: false, nombre: null };
   const codex = config && typeof config === 'object' && config.codex && typeof config.codex === 'object' ? config.codex : {};
-  const v = Object.hasOwn(codex, modelo) ? codex[modelo] : undefined;
-  if (v === undefined || v === null || v === '') return { valido: true, nombre: null };
-  if (typeof v === 'string' && NOMBRE_MODELO.test(v)) return { valido: true, nombre: v };
-  return { valido: false, nombre: null };
+  const leerDefecto = () => {
+    const def = Object.hasOwn(codex, 'modelo') ? codex.modelo : undefined;
+    if (def === undefined || def === null || def === '') return { valido: true, nombre: null };
+    if (typeof def === 'string' && NOMBRE_MODELO.test(def)) return { valido: true, nombre: def };
+    return { valido: false, nombre: null };
+  };
+  if (MODELOS.includes(modelo)) {
+    const v = Object.hasOwn(codex, modelo) ? codex[modelo] : undefined;
+    if (v === undefined || v === null || v === '') return leerDefecto();
+    if (typeof v === 'string' && NOMBRE_MODELO.test(v)) return { valido: true, nombre: v };
+    return { valido: false, nombre: null };
+  }
+  if (ALIAS_AUTO.has(modelo)) return leerDefecto();
+  return { valido: true, nombre: modelo };
 }
 
 /**
@@ -188,7 +257,7 @@ export function nombreModelo(config, modelo) {
  * Un nombre de config.codex que no es válido se ignora (nunca se pasa).
  */
 export function argumentos(opciones, { modelo, salidaArchivo, config, herramientas, mcp = null }) {
-  if (!MODELOS.includes(modelo)) throw new Error('modelo no válido');
+  if (!esModeloValido(modelo)) throw new Error('modelo no válido');
   if (!Array.isArray(herramientas) || !herramientas.every((h) => typeof h === 'string' && NOMBRE_FUNCION.test(h))) {
     throw Object.assign(new Error(ERROR_HERRAMIENTAS), { code: 'HERRAMIENTAS' });
   }
@@ -214,7 +283,7 @@ export function argumentos(opciones, { modelo, salidaArchivo, config, herramient
   a.push('-o', salidaArchivo);
   const { nombre } = nombreModelo(config, modelo);
   if (nombre && tiene('--model')) a.push('-m', nombre);
-  a.push('-c', `model_reasoning_effort=${mcp ? 'medium' : ESFUERZO[modelo]}`);
+  a.push('-c', `model_reasoning_effort=${mcp ? 'medium' : (ESFUERZO[modelo] || 'medium')}`);
   a.push('-');
   return a;
 }
@@ -316,7 +385,7 @@ const ERRORES_ARRANQUE = {
  * IMPORTANTE para el núcleo (tareas 15c y 18): NO debe llamar a `preguntar` si `comprobar()` no dio 'ok'. Con
  * 'desconocido' hay que explicar `motivo` con el texto `desconocido` de textos.mjs (motor 'codex').
  */
-export async function comprobar(c) {
+export async function comprobar(c, { env = process.env, fs = fsReal }: { env?: Record<string, string | undefined>; fs?: typeof fsReal } = {}) {
   if (!c || !existsSync(c.ruta)) return { estado: 'sin_instalar' };
   const info = await informacion(c);
   if (info.error === 'ENOENT') return { estado: 'sin_instalar' };
@@ -327,13 +396,23 @@ export async function comprobar(c) {
     const ayuda = await ejecutar(c, ['login', 'status', '--help']);
     info.loginJson = !ayuda.error && !ayuda.tiempo && ayuda.codigo === 0 && /--json\b/.test(ayuda.stdout + ayuda.stderr);
   }
-  const r = await ejecutar(c, info.loginJson ? ['login', 'status', '--json'] : ['login', 'status']);
+  const r = await ejecutar(c, info.loginJson ? ['login', 'status', '--json'] : ['login', 'status'], { env: entorno(env) });
   if (r.error === 'ENOENT') return { estado: 'sin_instalar' };
   if (r.error) return { estado: 'desconocido', version: info.version, motivo: (ERRORES_ARRANQUE[r.error] || [])[1] || MOTIVO_DESCONOCIDO };
   if (r.tiempo || r.truncado) return { estado: 'desconocido', version: info.version, motivo: MOTIVO_DESCONOCIDO };
   const estado = clasificarLogin(r.codigo, `${r.stdout}\n${r.stderr}`); // el real escribe por stderr
   log('info', `codex comprobar: ${estado} (versión ${info.version})`);
-  return estado === 'desconocido' ? { estado, version: info.version, motivo: MOTIVO_DESCONOCIDO } : { estado, version: info.version };
+  if (estado === 'desconocido') return { estado, version: info.version, motivo: MOTIVO_DESCONOCIDO };
+  if (estado === 'ok') {
+    const catalogoModelos = leerCatalogoModelosCodex({ env, fs });
+    return {
+      estado,
+      version: info.version,
+      catalogoModelos,
+      modelos: catalogoModelos.map((m) => m.id),
+    };
+  }
+  return { estado, version: info.version };
 }
 
 // ---------- preguntar ----------
@@ -461,12 +540,12 @@ export async function preguntar(c, { modelo, sistema, entrada, tiempoMax, config
   mcp?: any;
 } = {}) {
   const t0 = Date.now();
-  if (!MODELOS.includes(modelo)) return fallar('fallo', 'modelo no válido', t0);
+  if (!esModeloValido(modelo)) return fallar('fallo', 'modelo no válido', t0);
   const ajustes = config === undefined ? leerConfig() : config;
   if (!nombreModelo(ajustes, modelo).valido) return fallar('fallo', 'nombre de modelo no válido en config.codex', t0);
   if (!c || !existsSync(c.ruta)) return fallar('sin_instalar', 'codex no está en este PC', t0);
   let mcp = mcpPedido && mcpUsable(c, mcpPedido) ? mcpPedido : null;
-  const limite = tiempoMax ?? (mcp ? TIEMPO_HERRAMIENTAS : modelo === 'listo' ? TIEMPO_LISTO : TIEMPO_RAPIDO);
+  const limite = tiempoMax ?? (mcp ? TIEMPO_HERRAMIENTAS : modelo === 'rapido' ? TIEMPO_RAPIDO : TIEMPO_LISTO);
   const info = await informacion(c, limite);
   if (info.error) {
     const [tipo, detalle] = ERRORES_ARRANQUE[info.error] || ['fallo', `no se pudo arrancar (${info.error})`];

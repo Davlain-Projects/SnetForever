@@ -213,14 +213,18 @@ test('una trama completa: recibido_impar, haiku, el buzón en las ranuras r…r+
   assert.deepEqual(x.historial.recientes(PJ).map((l) => [l.rol, l.texto]), [['jugador', 'hola, ¿qué hago?'], ['ia', 'respuesta falsa']]);
 });
 
-test('el modelo: sonnet y opus pasan tal cual y cualquier otro valor cae en haiku', async () => {
+test('el modelo: sonnet, opus, fable y slugs válidos pasan tal cual; un valor inválido cae en haiku', async () => {
   const x = nucleo();
   await x.nucleo.recibirTrama(trama({ id: 'b-1', cuerpo: mensaje({ id: 'b-1', modelo: 'sonnet' }) }));
   assert.equal(tras(loApuntado().argv, '--model'), 'sonnet');
   await x.nucleo.recibirTrama(trama({ id: 'b-2', cuerpo: mensaje({ id: 'b-2', modelo: 'fable' }) }));
-  assert.equal(tras(loApuntado().argv, '--model'), 'haiku');
+  assert.equal(tras(loApuntado().argv, '--model'), 'fable');
   await x.nucleo.recibirTrama(trama({ id: 'b-3', cuerpo: mensaje({ id: 'b-3', modelo: 'opus' }) }));
   assert.equal(tras(loApuntado().argv, '--model'), 'opus');
+  await x.nucleo.recibirTrama(trama({ id: 'b-4', cuerpo: mensaje({ id: 'b-4', modelo: 'claude-opus-5-5' }) }));
+  assert.equal(tras(loApuntado().argv, '--model'), 'claude-opus-5-5');
+  await x.nucleo.recibirTrama(trama({ id: 'b-5', cuerpo: mensaje({ id: 'b-5', modelo: 'modelo invalido!' }) }));
+  assert.equal(tras(loApuntado().argv, '--model'), 'haiku');
 });
 
 test('el mismo id otra vez: el falso se llama una sola vez (también tras reiniciar el núcleo)', async () => {
@@ -1911,7 +1915,7 @@ test('nucleo despacha a AGY y T3 pasando nueva y pj, y ya no expone APIs de TATI
   }
 });
 
-test('publicarEstado incluye estado.modelosMotor, estado.modelos (tope 30) y estado.modeloDefectoNombre para AGY y T3', async () => {
+test('publicarEstado incluye estado.modelosMotor, estado.modelos (tope 30) y estado.modeloDefectoNombre para los 4 motores', async () => {
   const timbres = crearTimbres(h.addons, { pulsoMs: { timbre: 15, recibido: 15, vivo: 15 }, raizVolumen: h.raiz });
   const historial = crearHistorial(h.datos);
   let cfgActual = { motor: 'agy', agy: { modelo: 'm-02' } };
@@ -1944,8 +1948,20 @@ test('publicarEstado incluye estado.modelosMotor, estado.modelos (tope 30) y est
           { id: 'claudeAgent/claude-opus-5-5', nombre: 'Claude · Claude Opus 5.5', proveedor: 'claudeAgent', modelo: 'claude-opus-5-5' },
         ],
       }),
-      claude: async () => NO,
-      codex: async () => NO,
+      claude: async () => ({
+        estado: 'ok',
+        catalogoModelos: [
+          { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+          { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+        ],
+      }),
+      codex: async () => ({
+        estado: 'ok',
+        catalogoModelos: [
+          { id: 'gpt-6.2-sol', nombre: 'GPT-6.2-Sol' },
+          { id: 'gpt-6.2-astra', nombre: 'GPT-6.2-Astra' },
+        ],
+      }),
     },
   });
   try {
@@ -1970,6 +1986,28 @@ test('publicarEstado incluye estado.modelosMotor, estado.modelos (tope 30) y est
     await n.publicarEstado();
     const bT3ConDef = leerBuzon(1);
     assert.equal(bT3ConDef.estado.modeloDefectoNombre, 'Claude · Claude Opus 5.5');
+
+    // Claude Code con catalogoModelos y config.claude.modelo
+    cfgActual = { motor: 'claude', claude: { modelo: 'claude-opus-5-5' } };
+    await n.publicarEstado();
+    const bClaude = leerBuzon(1);
+    assert.equal(bClaude.estado.modelosMotor, 'claude');
+    assert.deepEqual(bClaude.estado.modelos, [
+      { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+    ]);
+    assert.equal(bClaude.estado.modeloDefectoNombre, 'Claude Opus 5.5');
+
+    // ChatGPT (Codex) con catalogoModelos y config.codex.modelo
+    cfgActual = { motor: 'codex', codex: { modelo: 'gpt-6.2-sol' } };
+    await n.publicarEstado();
+    const bCodex = leerBuzon(1);
+    assert.equal(bCodex.estado.modelosMotor, 'codex');
+    assert.deepEqual(bCodex.estado.modelos, [
+      { id: 'gpt-6.2-sol', nombre: 'GPT-6.2-Sol' },
+      { id: 'gpt-6.2-astra', nombre: 'GPT-6.2-Astra' },
+    ]);
+    assert.equal(bCodex.estado.modeloDefectoNombre, 'GPT-6.2-Sol');
   } finally {
     await timbres.parar();
   }

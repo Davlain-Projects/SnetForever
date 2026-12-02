@@ -103,9 +103,48 @@ const RECONOCER_MOTORES = [
     [/^la ruta de AGY o de los datos tiene caracteres no admitidos/i, 'ruta_agy'],
     [/^la ruta de T3 Code o de los datos tiene caracteres no admitidos/i, 'ruta_t3'],
 ];
-/** Traduce un detalle de error de cualquiera de los 4 motores al idioma pedido. */
+/** Resumen limpio cuando un motor está listo (`ok`), sin listas truncadas ni dobles paréntesis `))`. */
+export function textoPistaMotorOk(nModelos = 0, idioma = 'es') {
+    const lang = idioma === 'en' ? 'en' : 'es';
+    const n = Number.isInteger(nModelos) && nModelos > 0 ? nModelos : 0;
+    if (n === 0) {
+        return lang === 'en' ? 'Ready to reply in game.' : 'Listo para responder en el juego.';
+    }
+    if (lang === 'en') {
+        return n === 1
+            ? 'Ready to reply in game · 1 model available'
+            : `Ready to reply in game · ${n} models available`;
+    }
+    return n === 1
+        ? 'Listo para responder en el juego · 1 modelo disponible'
+        : `Listo para responder en el juego · ${n} modelos disponibles`;
+}
+/**
+ * Traduce un detalle de error de cualquiera de los 4 motores al idioma pedido.
+ * Si recibe un objeto de estado de motor (`{ estado: 'ok', catalogoModelos?, modelos?, totalModelos? }`)
+ * o `'ok'`, devuelve un resumen limpio sin listas truncadas ni dobles paréntesis `))`.
+ */
 export function textoDetalleMotor(detalle, idioma = 'es') {
+    if (detalle && typeof detalle === 'object') {
+        const estado = detalle.estado === 'sin_sesion' && detalle.servidorCerrado
+            ? 'servidor_cerrado'
+            : detalle.estado;
+        if (estado === 'ok') {
+            const n = Array.isArray(detalle.catalogoModelos)
+                ? detalle.catalogoModelos.length
+                : Array.isArray(detalle.modelos)
+                    ? detalle.modelos.length
+                    : (Number.isInteger(detalle.totalModelos) ? detalle.totalModelos : 0);
+            return textoPistaMotorOk(n, idioma);
+        }
+        if (typeof detalle.motivo === 'string' && detalle.motivo.trim()) {
+            return textoDetalleMotor(detalle.motivo, idioma);
+        }
+        return textoEstadoMotor(estado, idioma);
+    }
     const d = typeof detalle === 'string' ? detalle.trim() : '';
+    if (d === 'ok')
+        return textoPistaMotorOk(0, idioma);
     const tabla = DETALLES_MOTORES[idioma === 'en' ? 'en' : 'es'];
     if (Object.hasOwn(DETALLES_MOTORES.es, d))
         return tabla[d];

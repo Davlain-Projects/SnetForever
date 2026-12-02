@@ -1210,7 +1210,7 @@ test('Chat con la IA: selector dinámico de modelos AGY y T3 (250 px), SNF_IA_CA
   assert.equal(ajuste(m, 'ia.modelo'), 'claudeAgent/claude-opus-5-5');
   assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Claude · Claude Opus 5.5');
 
-  // 3. Cambio a Claude: conserva las 3 opciones clásicas y cae a Rápido (Haiku) sin quedar vacío.
+  // 3. Cambio a Claude sin e.modelos: conserva las 3 opciones clásicas y cae a Rápido (Haiku) sin quedar vacío.
   m.lua('SnetForever.Buzon.estadoApp = function() return {motor = "ok", motorNombre = "claude"} end');
   m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
   assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Rápido (Haiku)');
@@ -1220,6 +1220,41 @@ test('Chat con la IA: selector dinámico de modelos AGY y T3 (250 px), SNF_IA_CA
   assert.equal(m.lua(`${sel}.filas[3].texto:GetText()`), 'El más capaz (Opus)');
   assert.equal(m.lua(`${sel}.filas[4]:IsShown()`), false);
   m.lua(`${sel}.lista:Hide()`);
+
+  // 4. Claude con catálogo real en e.modelos: muestra App (<defecto>) + modelos de Claude.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return ${aLua({
+    motor: 'ok',
+    motorNombre: 'claude',
+    modelosMotor: 'claude',
+    modeloDefectoNombre: 'Claude Opus 5.5',
+    modelos: [
+      { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+    ],
+  })} end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: App (Claude Opus 5.5)');
+  m.lua(`${sel}:Click()`);
+  m.lua(`${sel}.filas[2]:Click()`);
+  assert.equal(ajuste(m, 'ia.modelo'), 'claude-opus-5-5');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Claude Opus 5.5');
+
+  // 5. Codex con catálogo real en e.modelos: muestra Por defecto de la app + modelos de Codex.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return ${aLua({
+    motor: 'ok',
+    motorNombre: 'codex',
+    modelosMotor: 'codex',
+    modelos: [
+      { id: 'gpt-6.2-sol', nombre: 'GPT-6.2-Sol' },
+      { id: 'gpt-6.2-astra', nombre: 'GPT-6.2-Astra' },
+    ],
+  })} end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Por defecto de la app');
+  m.lua(`${sel}:Click()`);
+  m.lua(`${sel}.filas[2]:Click()`);
+  assert.equal(ajuste(m, 'ia.modelo'), 'gpt-6.2-sol');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: GPT-6.2-Sol');
 
   // La sección sigue cabiendo sin scroll ni solapes con el selector de 250 px.
   comprobarApartados(m, 'ia modelos dinamicos');

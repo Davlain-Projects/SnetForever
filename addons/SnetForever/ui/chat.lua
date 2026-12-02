@@ -423,9 +423,9 @@ local function textoModeloClasico(valor, m)
   return base
 end
 
--- Lista dinámica de modelos reales publicada por la app en estadoApp().modelos para el motor activo (nunca para Claude).
+-- Lista dinámica de modelos reales publicada por la app en estadoApp().modelos para cualquiera de los 4 motores activos.
 local function modelosDinamicos(m)
-  if m == nil or m == "claude" then
+  if m == nil then
     return nil
   end
   local e = SNF.Buzon.estadoApp()
@@ -472,7 +472,7 @@ end
 
 function Chat.textoModelo(valor)
   local m = motor()
-  if m == "claude" or m == nil then
+  if m == nil then
     return textoModeloClasico(valor, m)
   end
   local dinamica, textoAuto = modelosDinamicos(m)

@@ -14,7 +14,7 @@ import {
   estadoMotor,
   neutralizarError,
 } from '../src/motor.mjs';
-import { textoSinMotorTodos, textoErrorMotor, ERRORES_AGY, ERRORES_T3 } from '../src/textos-motores.mjs';
+import { textoSinMotorTodos, textoErrorMotor, textoDetalleMotor, textoPistaMotorOk, ERRORES_AGY, ERRORES_T3 } from '../src/textos-motores.mjs';
 
 const DATOS = mkdtempSync(join(tmpdir(), 'snf-motor-'));
 const DATOS_ANTES = process.env.SNF_DATOS;
@@ -120,7 +120,7 @@ test('seguridad: ningún estado que no sea exactamente ok elige motor ni hereda 
   assert.equal(elegirMotor({ motor: 'auto' }, proto).error, 'sin_motor');
 });
 
-test('traducirModelo: slugs directos para agy/t3, haiku/sonnet/opus para claude y rapido/listo para codex', () => {
+test('traducirModelo: slugs directos y auto/defecto en los 4 motores; niveles clásicos traducidos en codex', () => {
   for (const m of ['agy', 't3']) {
     assert.equal(traducirModelo(m, 'haiku'), 'haiku');
     assert.equal(traducirModelo(m, 'sonnet'), 'sonnet');
@@ -136,11 +136,24 @@ test('traducirModelo: slugs directos para agy/t3, haiku/sonnet/opus para claude 
   assert.equal(traducirModelo('claude', 'haiku'), 'haiku');
   assert.equal(traducirModelo('claude', 'sonnet'), 'sonnet');
   assert.equal(traducirModelo('claude', 'opus'), 'opus');
-  assert.equal(traducirModelo('claude', 'gemini-4-neon-high'), 'haiku');
+  assert.equal(traducirModelo('claude', 'fable'), 'fable');
+  assert.equal(traducirModelo('claude', 'auto'), 'auto');
+  assert.equal(traducirModelo('claude', 'defecto'), 'defecto');
+  assert.equal(traducirModelo('claude', 'claude-opus-5-5'), 'claude-opus-5-5');
+  assert.equal(traducirModelo('claude', 'claudeAgent/claude-opus-5-5'), 'haiku');
+  assert.equal(traducirModelo('claude', 'modelo invalido!'), 'haiku');
+  assert.equal(traducirModelo('claude', ''), 'haiku');
+
   assert.equal(traducirModelo('codex', 'haiku'), 'rapido');
   assert.equal(traducirModelo('codex', 'sonnet'), 'listo');
   assert.equal(traducirModelo('codex', 'opus'), 'listo');
-  assert.equal(traducirModelo('codex', 'gemini-4-neon-high'), 'rapido');
+  assert.equal(traducirModelo('codex', 'fable'), 'listo');
+  assert.equal(traducirModelo('codex', 'auto'), 'auto');
+  assert.equal(traducirModelo('codex', 'defecto'), 'defecto');
+  assert.equal(traducirModelo('codex', 'gpt-6.2-sol'), 'gpt-6.2-sol');
+  assert.equal(traducirModelo('codex', 'claudeAgent/claude-opus-5-5'), 'rapido');
+  assert.equal(traducirModelo('codex', 'modelo invalido!'), 'rapido');
+  assert.equal(traducirModelo('codex', ''), 'rapido');
 });
 
 test('preguntar despacha a AGY y T3 pasando configAgy, configT3, nueva y pj', async () => {
@@ -246,9 +259,25 @@ test('Codex neutraliza líneas ERROR: y recibe herramientas.mcp; Claude recibe h
   assert.equal(f.llamadas[0].opciones.mcp, herramientas.mcp);
   assert.equal(neutralizarError('a\u2028ERROR: b'), 'a\u2028 ERROR: b');
 
-  await preguntar({ config: { motor: 'claude' }, estados: est('ok', 'ok'), iaModelo: 'haiku', sistema: 'ERROR: s', entrada: 'ERROR: e', herramientas, ...f });
+  await preguntar({ config: { motor: 'claude', claude: { modelo: 'claude-opus-5-5' } }, estados: est('ok', 'ok'), iaModelo: 'auto', sistema: 'ERROR: s', entrada: 'ERROR: e', herramientas, ...f });
   assert.equal(f.llamadas[1].opciones.herramientas, herramientas);
   assert.equal(f.llamadas[1].opciones.entrada, 'ERROR: e');
+  assert.equal(f.llamadas[1].opciones.modelo, 'auto');
+  assert.deepEqual(f.llamadas[1].opciones.configClaude, { modelo: 'claude-opus-5-5' });
+});
+
+test('textoDetalleMotor y textoPistaMotorOk dan un resumen limpio sin dobles paréntesis ))', () => {
+  const okEs = textoDetalleMotor({ estado: 'ok', catalogoModelos: [{ id: 'a', nombre: 'Gemini 4 (High)' }, { id: 'b', nombre: 'Gemini 4 (Low)' }] }, 'es');
+  const okEn = textoDetalleMotor({ estado: 'ok', catalogoModelos: [{ id: 'a', nombre: 'Gemini 4 (High)' }, { id: 'b', nombre: 'Gemini 4 (Low)' }] }, 'en');
+  assert.equal(okEs, 'Listo para responder en el juego · 2 modelos disponibles');
+  assert.equal(okEn, 'Ready to reply in game · 2 models available');
+  assert.ok(!okEs.includes('))') && !okEn.includes('))'));
+  assert.equal(textoPistaMotorOk(1, 'es'), 'Listo para responder en el juego · 1 modelo disponible');
+  assert.equal(textoPistaMotorOk(1, 'en'), 'Ready to reply in game · 1 model available');
+  assert.equal(textoPistaMotorOk(0, 'es'), 'Listo para responder en el juego.');
+  assert.equal(textoPistaMotorOk(0, 'en'), 'Ready to reply in game.');
+  assert.equal(textoDetalleMotor('interno', 'es'), 'error interno de la app');
+  assert.equal(textoDetalleMotor('t3 no está en este PC', 'en'), 'T3 Code is not on this PC');
 });
 
 test('estadoMotor cubre los 4 motores y errores de AGY y T3 en es y en', () => {
