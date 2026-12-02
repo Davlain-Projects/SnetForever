@@ -81,7 +81,6 @@ const PUEDEN_USAR_CHILD_PROCESS = new Set([
   'src/proceso.mjs', 'src/claude.mjs', 'src/captura.mjs', 'src/bandeja.mjs',
   'src/juego.mjs', 'src/navegador.mjs', 'src/actualizar/propia.mjs', 'arranque/arranque.mjs', 'src/comercio/credenciales.mjs',
   'src/inicio.mjs',
-  'src/tati/relevo.mjs', // el relevo de TATI, que abre la app con wscript.exe (shell: false); decisión del plan, 4.7/S7
 ]);
 const PUEDE_NOMBRAR_CLAVE = new Set(['src/claude.mjs']);
 const PUEDE_NOMBRAR_CLAVE_OPENAI = new Set(['src/codex.mjs']);
@@ -357,6 +356,17 @@ test('ningún archivo de app/ nombra .tati-firma (salvo esta prueba)', () => {
     .filter((ruta) => nombraFirmaTati(readFileSync(ruta)))
     .map((ruta) => relative(APP, ruta));
   assert.deepEqual(fallos, []);
+});
+
+test('agy.mjs y t3.mjs existen y cumplen: sin claves, sin red propia, sin borrar y sin child_process directo', () => {
+  for (const nombre of ['agy.mjs', 't3.mjs', 'textos-motores.mjs']) {
+    const ruta = join(APP, 'src', nombre);
+    assert.ok(existsSync(ruta), `falta app/src/${nombre}`);
+    const texto = readFileSync(ruta, 'utf8');
+    assert.deepEqual(infraccionesJs(nombre, texto), [], nombre);
+    assert.ok(!texto.includes('child_process'), nombre);
+    assert.ok(!/ANTHROPIC_API_KEY|OPENAI_API_KEY/i.test(texto), nombre);
+  }
 });
 
 test('codex.mjs (motor Codex) existe y cumple: sin claves, sin red propia y sin child_process directo', () => {

@@ -16,6 +16,7 @@ import { crearTimbres } from '../src/timbres.mjs';
 import { prepararAddOns } from '../src/instalacion.mjs';
 import { comprobar as comprobarClaude, preguntar as preguntarClaude, olvidarOpciones } from '../src/claude.mjs';
 import { ERRORES, ERRORES_CODEX, TEXTOS_RUTA_ZONA, TEXTOS_GUIA_NUEVA, textoDetalle, textoHerramientas, textoGuiaNueva } from '../src/textos.mjs';
+import { textoErrorMotor } from '../src/textos-motores.mjs';
 import { CARPETA_ENLACES } from '../src/biblioteca/enlaces.mjs';
 import { crearIndice, CARPETA_GUIAS, RUTA_INDICE } from '../src/biblioteca/indice.mjs';
 import { rutaTurno, rutaMcp, HERRAMIENTAS, turnoDe, escribirTurno } from '../src/herramientas/config.mjs';
@@ -316,7 +317,7 @@ test('sin motor: ninguno instalado da sin_instalar (texto de Claude); dos sin ok
   await y.nucleo.recibirTrama(trama({ id: 'c-2', r: 9, cuerpo: mensaje({ id: 'c-2' }) }));
   reg = leerBuzon(9).registros.find((r) => r.msg === 'c-2');
   assert.equal(reg.tipo, 'sin_motor');
-  assert.equal(reg.texto, ERRORES.es.sin_motor);
+  assert.equal(reg.texto, textoErrorMotor('sin_motor', '', 'es'));
   assert.equal(x.llamadas.length + y.llamadas.length, 0);
 });
 
@@ -789,18 +790,26 @@ test('historial: recientes lee solo el final del archivo (64 KB)', async () => {
 
 // ---------- ronda 1 (Ruling F4-34) ----------
 
-test('estado.motor es un ESTADO y motorNombre el motor: usuario solo de Codex, auto sin ok y Codex forzado', async () => {
+test('estado.motor es un ESTADO y motorNombre el motor: AGY, T3, Claude, Codex, auto sin ok y forzado', async () => {
   const casos = [
-    [{ claude: NO, codex: OK }, undefined, { motor: 'ok', motorNombre: 'codex', claude: 'sin_instalar', codex: 'ok' }],
-    [{ claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 'claude', claude: 'ok', codex: 'ok' }],
-    [{ claude: { estado: 'sin_sesion' }, codex: NO }, undefined, { motor: 'sin_sesion', motorNombre: undefined, claude: 'sin_sesion', codex: 'sin_instalar' }],
-    [{ claude: NO, codex: { estado: 'pago_por_uso' } }, undefined, { motor: 'pago_por_uso', motorNombre: undefined, claude: 'sin_instalar', codex: 'pago_por_uso' }],
-    [{ claude: OK, codex: { estado: 'sin_sesion' } }, { motor: 'codex' }, { motor: 'sin_sesion', motorNombre: 'codex', claude: 'ok', codex: 'sin_sesion' }],
+    [{ agy: OK, t3: OK, claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 'agy', agy: 'ok', t3: 'ok', claude: 'ok', codex: 'ok' }],
+    [{ agy: NO, t3: OK, claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 't3', agy: 'sin_instalar', t3: 'ok', claude: 'ok', codex: 'ok' }],
+    [{ claude: NO, codex: OK }, undefined, { motor: 'ok', motorNombre: 'codex', agy: 'sin_instalar', t3: 'sin_instalar', claude: 'sin_instalar', codex: 'ok' }],
+    [{ claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 'claude', agy: 'sin_instalar', t3: 'sin_instalar', claude: 'ok', codex: 'ok' }],
+    [{ claude: { estado: 'sin_sesion' }, codex: NO }, undefined, { motor: 'sin_sesion', motorNombre: undefined, agy: 'sin_instalar', t3: 'sin_instalar', claude: 'sin_sesion', codex: 'sin_instalar' }],
+    [{ claude: NO, codex: { estado: 'pago_por_uso' } }, undefined, { motor: 'pago_por_uso', motorNombre: undefined, agy: 'sin_instalar', t3: 'sin_instalar', claude: 'sin_instalar', codex: 'pago_por_uso' }],
+    [{ claude: OK, codex: { estado: 'sin_sesion' } }, { motor: 'codex' }, { motor: 'sin_sesion', motorNombre: 'codex', agy: 'sin_instalar', t3: 'sin_instalar', claude: 'ok', codex: 'sin_sesion' }],
   ];
   for (const [est, config, esperado] of casos) {
-    const x = nucleo({ config, comprobar: { claude: async () => est.claude, codex: async () => est.codex } });
+    const comp = {
+      ...(est.agy ? { agy: async () => est.agy } : {}),
+      ...(est.t3 ? { t3: async () => est.t3 } : {}),
+      claude: async () => est.claude,
+      codex: async () => est.codex,
+    };
+    const x = nucleo({ config, comprobar: comp });
     await x.nucleo.publicarEstado();
-    assert.deepEqual({ ...leerBuzon(1).estado }, Object.fromEntries(Object.entries({ ...esperado, sabeParar: true }).filter(([, v]) => v !== undefined)), JSON.stringify(esperado));
+    assert.deepEqual({ ...leerBuzon(1).estado }, Object.fromEntries(Object.entries(esperado).filter(([, v]) => v !== undefined)), JSON.stringify(esperado));
   }
 });
 
@@ -1849,4 +1858,55 @@ test('revisión final: las marcas que dan leer_guia y mision llegan a guiaIA y a
   assert.deepEqual(gotos, [[1413, 20, 30], [1411, 33.3, 44.4], [1411, 42.1, 68.3], [1411, 62.5, 24.5]]);
   assert.deepEqual(lista(reg.propuesta.puntos).map((p) => [p.mapa, p.x, p.y]), [[1411, 62.5, 24.5], [1411, 33.3, 44.4]]);
   assert.ok(!reg.texto.includes('Se ha quitado') && !reg.texto.includes('Se han quitado'), reg.texto);
+});
+
+test('nucleo despacha a AGY y T3 pasando nueva y pj, y ya no expone APIs de TATI', async () => {
+  const recibidas = [];
+  const timbres = crearTimbres(h.addons, { pulsoMs: { timbre: 15, recibido: 15, vivo: 15 }, raizVolumen: h.raiz });
+  const historial = crearHistorial(h.datos);
+  const n = crearNucleo({
+    base: Promise.resolve(BASE),
+    addonsDir: h.addons,
+    timbres,
+    historial,
+    datos: h.datos,
+    raizVolumen: h.raiz,
+    comprobar: {
+      agy: async () => OK,
+      t3: async () => OK,
+      claude: async () => NO,
+      codex: async () => NO,
+    },
+    programas: { agy: { ruta: 'agy.exe', tipo: 'exe' }, t3: { ruta: 't3.cmd', tipo: 'cmd' }, claude: null, codex: null },
+    modulos: {
+      agy: {
+        preguntar: async (opts) => {
+          recibidas.push({ motor: 'agy', opts });
+          return { ok: true, texto: 'Hola desde AGY', ms: 12 };
+        },
+      },
+      t3: {
+        preguntar: async (opts) => {
+          recibidas.push({ motor: 't3', opts });
+          return { ok: true, texto: 'Hola desde T3', ms: 15 };
+        },
+      },
+    },
+  });
+  try {
+    assert.equal('empujar' in n, false);
+    assert.equal('armarRespuesta' in n, false);
+    await n.recibirTrama(trama({ id: 'agy-1', r: 3, cuerpo: mensaje({ id: 'agy-1', texto: 'prueba agy', nueva: true }) }));
+    assert.equal(recibidas.length, 1);
+    assert.equal(recibidas[0].motor, 'agy');
+    assert.equal(recibidas[0].opts.nueva, true);
+    assert.equal(recibidas[0].opts.pj, PJ);
+    const b = leerBuzon(3);
+    assert.equal(b.estado.agy, 'ok');
+    assert.equal(b.estado.motorNombre, 'agy');
+    assert.equal(b.registros.at(-1).motor, 'agy');
+    assert.equal(b.registros.at(-1).texto, 'Hola desde AGY');
+  } finally {
+    await timbres.parar();
+  }
 });

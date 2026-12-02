@@ -25,6 +25,7 @@ import { RANURAS, nombreRanura } from '../src/buzon.mjs';
 import { RANURAS_PRECIOS } from '../src/comercio/precios-lua.mjs';
 import { POWERSHELL } from '../src/captura.mjs';
 import { GUIA_IA, TEXTOS_CLI } from '../src/textos.mjs';
+import { GUIA_IA_MOTORES } from '../src/textos-motores.mjs';
 import { CODIGOS_SALIDA, ejecutarOrden, escribirSalida } from '../src/instalador/cli.mjs';
 
 const WIN = process.platform === 'win32';
@@ -427,14 +428,22 @@ test('--salida: si los archivos ya existen, los de antes se apartan al lado (no 
 
 // ---------- comprobar-ia ----------
 
-test('comprobar-ia: con Claude Code en auth_ok, claude.estado = ok y guia: null', async () => {
+test('comprobar-ia: con Claude Code en auth_ok (y AGY/T3 sin instalar), claude.estado = ok y guia: null', async () => {
   const m = pc();
   process.env.FALSO_MODO = 'auth_ok';
   try {
     const { codigoSalida, resultado } = await ejecutarOrden(['comprobar-ia'], {
-      env: { ...m.env, SNF_CLAUDE: FALSO_CLAUDE, SNF_CODEX: FALSO_CODEX },
+      env: {
+        ...m.env,
+        SNF_AGY: join(m.t, 'no-agy.exe'),
+        SNF_T3: join(m.t, 'no-t3.cmd'),
+        SNF_CLAUDE: FALSO_CLAUDE,
+        SNF_CODEX: FALSO_CODEX,
+      },
     });
     assert.equal(codigoSalida, 0);
+    assert.equal(resultado.agy.estado, 'sin_instalar');
+    assert.equal(resultado.t3.estado, 'sin_instalar');
     assert.equal(resultado.claude.estado, 'ok');
     assert.equal(resultado.claude.version, '2.1.0');
     assert.notEqual(resultado.codex.estado, 'ok');
@@ -445,21 +454,52 @@ test('comprobar-ia: con Claude Code en auth_ok, claude.estado = ok y guia: null'
   }
 });
 
-test('comprobar-ia: sin sesión en ninguno, la guía (4 líneas) en el idioma pedido', async () => {
+test('comprobar-ia: AGY listo tiene prioridad y devuelve {agy, t3, claude, codex, guia: null}', async () => {
+  const m = pc();
+  const falsoAgy = join(m.t, 'falso-agy.mjs');
+  writeFileSync(
+    falsoAgy,
+    "if (process.argv[2] === '--version') console.log('agy 1.5.20'); else console.log('gemini-2.5-pro');\n",
+  );
+  const { codigoSalida, resultado } = await ejecutarOrden(['comprobar-ia'], {
+    env: {
+      ...m.env,
+      SNF_AGY: falsoAgy,
+      SNF_T3: join(m.t, 'no-t3.cmd'),
+      SNF_CLAUDE: join(m.t, 'no-claude.exe'),
+      SNF_CODEX: join(m.t, 'no-codex.exe'),
+    },
+  });
+  assert.equal(codigoSalida, 0);
+  assert.deepEqual(resultado.agy, { estado: 'ok', version: '1.5.20' });
+  assert.equal(resultado.t3.estado, 'sin_instalar');
+  assert.equal(resultado.claude.estado, 'sin_instalar');
+  assert.equal(resultado.codex.estado, 'sin_instalar');
+  assert.equal(resultado.guia, null);
+  assert.match(resultado.mensaje, /AGY \(Antigravity\)/);
+});
+
+test('comprobar-ia: sin sesión en ninguno, devuelve GUIA_IA_MOTORES en el idioma pedido', async () => {
   const m = pc();
   process.env.FALSO_MODO = 'auth_no';
   try {
-    const env = { ...m.env, SNF_CLAUDE: FALSO_CLAUDE, SNF_CODEX: FALSO_CODEX };
+    const env = {
+      ...m.env,
+      SNF_AGY: join(m.t, 'no-agy.exe'),
+      SNF_T3: join(m.t, 'no-t3.cmd'),
+      SNF_CLAUDE: FALSO_CLAUDE,
+      SNF_CODEX: FALSO_CODEX,
+    };
     const { codigoSalida, resultado } = await ejecutarOrden(['comprobar-ia'], { env });
     assert.equal(codigoSalida, 0);
+    assert.equal(resultado.agy.estado, 'sin_instalar');
+    assert.equal(resultado.t3.estado, 'sin_instalar');
     assert.equal(resultado.claude.estado, 'sin_sesion');
     assert.equal(resultado.codex.estado, 'sin_sesion');
-    assert.equal(resultado.guia.length, 4);
-    assert.match(resultado.guia[0], /nunca te pedirá contraseñas/);
-    assert.deepEqual(resultado.guia, GUIA_IA.es);
-    assert.equal(resultado.mensaje, GUIA_IA.es.join(' '));
+    assert.deepEqual(resultado.guia, [...GUIA_IA_MOTORES.es]);
+    assert.equal(resultado.mensaje, GUIA_IA_MOTORES.es.join(' '));
     const en = await ejecutarOrden(['comprobar-ia', '--idioma', 'en'], { env });
-    assert.deepEqual(en.resultado.guia, GUIA_IA.en);
+    assert.deepEqual(en.resultado.guia, [...GUIA_IA_MOTORES.en]);
   } finally {
     delete process.env.FALSO_MODO;
   }

@@ -1,6 +1,6 @@
-// Núcleo de la app (tarea 18): une todos los módulos. Recibe las tramas que lee la captura, reúne el mensaje, prepara el
-// turno, se lo pregunta a la IA (Claude Code o Codex, a través de motor.mjs), procesa la respuesta y la devuelve al
-// juego por el buzón de las ranuras y los timbres.
+// Núcleo de la app: une todos los módulos. Recibe las tramas que lee la captura, reúne el mensaje, prepara el
+// turno, se lo pregunta a la IA (AGY, T3 Code, Claude Code o Codex, a través de motor.mjs), procesa la respuesta y
+// la devuelve al juego por el buzón de las ranuras y los timbres.
 //
 // Por cada mensaje completo:
 //   1. toca `recibido_par` o `recibido_impar` (la paridad del n del id), apunta `recibidos[pj]` y guarda su `r`;
@@ -13,149 +13,19 @@
 // UNA RANURA POR MENSAJE: el «recibido» viaja solo por su timbre y por `recibidos[pj]` dentro del mismo buzón de la
 // respuesta; nunca se publica un buzón aparte para él.
 //
-// SEGURIDAD: antes de cada turno se llama a `comprobar()` de Claude y de Codex (con memoria de 60 s, y siempre después de
-// un error de cuenta), y nunca se pregunta si `elegirMotor` no da un motor en `ok`: entonces el registro es un error con
-// el texto de P6 (o el de `sin_motor`). Los errores de la IA pasan a registros con su texto de P6 en el idioma del
-// mensaje, y `estado.claude` / `estado.codex` se ponen al día en la cabecera del buzón.
+// SEGURIDAD: antes de cada turno se comprueban los motores (con memoria de 60 s, y siempre después de un error de
+// cuenta), y nunca se pregunta si `elegirMotor` no da un motor en `ok`.
 //
 // NUNCA se apuntan en registro.log las preguntas, las respuestas ni los nombres de los personajes: solo ids de mensaje,
 // estados, tipos de error y tiempos. Nada se borra: estado.json se reescribe con temporal y renombre, y uno roto va a la
 // cuarentena de datos.
-//
-// crearNucleo({base, addonsDir, timbres, historial, datos, reloj, motor?, comprobar?, programas?, modulos?, config?,
-//              tiempoMax?, raizVolumen?, fs?, misionesApi?, comercioDatos?, carpetaBase?, herramientas?, obtener?,
-//              estadoJuego?, puente?, estadoTati?, cerebro?})
-//              -> {recibirTrama, publicarEstado, estado, alCambiar, inactivo, recargarBase, baseActual, empujar,
-//                  armarRespuesta}
-//   base        Promise<Base> (o la base ya cargada), o una función que la carga
-//   recargarBase()  (fase 5, tarea 13) vuelve a llamar a `base()` y solo cambia la base cuando la nueva carga bien; si
-//                   falla, sigue la de antes y se apunta. → Promise<boolean> (false también si `base` no es una función)
-//   baseActual()    la base en uso (una promesa)
-//   addonsDir   carpeta AddOns del juego (con las ranuras ya creadas por prepararAddOns); de ahí se lee también (solo se
-//               lee) SnetForever_MisGuias\mis-guias.lua, las guías propias del jugador (misguias.mjs)
-//   timbres     lo que da crearTimbres (se crean una vez fuera); el núcleo arranca su vida (empezarVida)
-//   historial   lo que da crearHistorial(datos)
-//   datos       carpeta de datos (por defecto carpetaDatos())
-//   reloj       {ahora() -> ms} (por defecto Date.now)
-//   motor       el módulo motor.mjs (o uno de prueba con elegirMotor, preguntar y estadoMotor)
-//   comprobar   {claude: async () => estado, codex: async () => estado}; por defecto los comprobar() reales
-//   programas, modulos   se pasan tal cual a motor.preguntar (las pruebas los usan para el claude falso)
-//   config      objeto o función que lo da; por defecto leerConfig() de `datos` en cada turno (config.motor)
-//   tiempoMax   tiempo máximo de cada pregunta (por defecto el del modelo: 120 s el rápido, 180 s el listo y 300 s el más capaz con Claude)
-//   comercioDatos  (tarea 15) async (mensaje) -> {historial, catalogo, casa, otrasCasas} | null: la fuente de los datos de
-//               comercio de la app para la IA (contexto.mjs, extra.comercio). Por defecto, ninguna (null): el cableado con
-//               el historial y el catálogo reales lo hace principal.mjs (Task 17a, fuenteDeComercio de comercio/ia.mjs).
-//               Si falla, el turno sigue sin ella.
-//   herramientas   (tarea 14) true: cada turno escribe <datos>\herramientas\turno.json (turnoDe: sin el nombre del
-//               personaje) y pregunta con el servidor de guías: con Claude, asegurando mcp.json; con Codex (22-nov), con
-//               solo las que leen (mcpCodex). Si no se pueden preparar, pregunta sin ellas. Al final de la respuesta va un
-//               aviso (textoHerramientas) si el servidor no arrancó (`mcp.snetforever` no es 'connected'; en modo json no
-//               se sabe y no se dice nada) o no se pudo preparar ('no_arrancaron'), si esta versión de Claude Code no
-//               puede ('sin_opciones') o si Codex no pudo usarlas y el mensaje habla de guías ('codex'). Por defecto false.
-//   carpetaBase  (tarea 14) la carpeta de la base que va en turno.json (el servidor carga de ahí la base)
-//   obtener     (tarea 20) obtenerPagina de actualizar/red.mjs (las pruebas pasan uno falso): baja las páginas de los
-//               puntos de internet de una guía de la IA
-//   estadoJuego (S4) lo que da crearEstadoJuego de tati/estado.mjs (por defecto ninguno): el último estado de cada
-//               personaje para TATI
-//   puente      (S4) () -> {activo, cerebro} (por defecto puenteDe(config) de tati/config.mjs, en cada uso)
-//   estadoTati  (S4) () -> estado de TATI para la cabecera con el cerebro 'tati' (por defecto `cerebro.ultimo()` si hay
-//               cerebro; si no, 'desconocido')
-//   cerebro     (S5) lo que da crearCerebro de tati/cerebro.mjs (por defecto ninguno): TATI como cerebro de los turnos
-//
-// S5, TATI como cerebro. Con `puente().cerebro === 'tati'` y `cerebro`, turno() no mira las cuentas de Claude ni de
-// Codex ni los arranca (el modelo que elige el addon no cuenta): arma los datos del turno como siempre y se los pasa a
-// `cerebro.turno` (instrucciones SISTEMA_TATI: el núcleo de sistema.md con el índice de temas, que TATI pide con la
-// herramienta `instrucciones`, siempre el mismo texto; el bloque <datos_juego>, el texto neutralizado, el idioma y
-// `nueva`; sin historial: el chat de TATI lleva el suyo). Su texto pasa por lo mismo que el de Claude, con las páginas
-// «propias» (la app baja las de los puntos de internet del bloque) y `motor: 'tati'`; un error, al registro con su texto
-// de TATI (textoError(tipo, …, 'tati')). En registro.log solo el id, el tipo y los ms, nunca lo que dice TATI.
-//
-// Turno largo de TATI. Mientras dura, la cabecera del buzón lleva `turno` = id del mensaje (se publica sin timbre al
-// empezar: es lo que ve el jugador sin sonido) y cada 30 s se toca `recibido_par` o `recibido_impar`, la paridad del
-// mensaje, como aviso de que sigue: no gasta ranuras ni crea archivos, y nunca hay más de un pulso pendiente. Deja de
-// pulsar en cuanto hay otro mensaje del mismo pj en la cola: el pulso solo lleva la paridad y pasaría por el acuse de ese.
-// Un mensaje `{tipo: 'parar', pj, idioma, id: '<sesión>-P<k>', turno: '<id del mensaje>'}` se trata como el latido: ni
-// cola, ni registro, ni recibidos, ni historial, ni seq. Si `turno` es el turno de TATI en curso de ese pj, llama a
-// `cerebro.parar()`; si ese mensaje aún espera en la cola, al llegarle contesta `detenido` sin preguntar a TATI (se
-// recuerda solo ese id) y, si lo que tiene delante es un turno de TATI del mismo pj, se para también. Si no, se ignora,
-// y un id de parar repetido tampoco hace nada.
-//
-// S4, el puente con TATI. Apagado (sin `puenteTati.activo` en la config, la versión pública) todo es como siempre: un
-// mensaje con `tipo: 'latido'` se ignora (ni registro, ni ranuras, ni estado), la cabecera no cambia y no hay registros
-// de TATI (solo los publica `empujar`, que solo llama el puente). Con el puente activo:
-//   - un latido (`tipo: 'latido'`) solo apunta el estado del juego (estadoJuego.apuntar) y guarda su r y su cursor `c`
-//     para la próxima publicación: sin cola, sin registro, sin timbres, sin `recibidos`, sin historial y sin subir seq;
-//     registro.log dice «latido» solo si cambia la r o ha pasado un minuto. Un mensaje normal también lo apunta y se
-//     contesta como siempre;
-//   - cada publicación con timbre que escribe alguna ranura gasta una del estado del juego (estadoJuego.gastar, en
-//     publicar: respuestas, errores, «ocupado», estados y registros de TATI; Ruling P8);
-//   - la cabecera del buzón lleva `latido: true` (el addon manda entonces sus latidos) y, con el cerebro 'tati',
-//     `motorNombre: 'tati'` y `motor` el estado de `estadoTati()`.
-//   empujar({pj?, parcial, idioma?})
-//                -> Promise<{registro} | {error: 'sin_puente' | 'sin_personaje' | 'sin_ranuras' | 'sin_latido'}>
-//                un registro que no contesta a ninguna pregunta, `{seq, pj, msg: 'tati-<seq>', origen: 'tati', ...parcial}`
-//                con seq = max(seq guardado, cursor más alto del addon) + 1, del personaje del último latido (o `pj`),
-//                publicado con las ranuras 1…16 y r…r+15 y timbre. Con el puente apagado: sin_puente; sin estado del
-//                juego: sin_personaje; con ranurasQuedan() === 0: sin_ranuras; sin ningún latido ni mensaje en esta
-//                ejecución (la app recién reiniciada no sabe en qué ranura va el addon: lo escrito no se vería) y sin lo
-//                guardado en puente-tati/latido.json (la r y el cursor del último latido o mensaje, de este mismo
-//                personaje y de hace LATIDO_VALE_MS como mucho): sin_latido. En los cuatro casos no se escribe nada.
-//                Con el puente activo, cada latido y cada mensaje guardan ahí su personaje, r, cursor y hora.
-//   Revisión final: un mensaje ilegible cuyo id es de latido (…-L<n>) se descarta: ni error, ni recibidos, ni ranura.
-//   armarRespuesta({pj?, mensaje, texto, idioma, id?, paginas?, motor?}) -> Promise<{parcial, historia, quitados, ruta, dibujos,
-//                confirmar}>  (confirmar(): aplica los cambios de los tramos pendientes; quien publica lo llama si publicó)
-//                lo que turno() hace con el texto de la IA (páginas de verdad, procesarRespuesta, la guía de la IA,
-//                rutaZona, el pie, propuesta, marcas, comercio y guía), sin preguntar ni publicar: `mensaje` es el del
-//                juego y `texto` el de la respuesta; `pj` por defecto el del último estado. `paginas`: null = como sin
-//                stream-json; 'propias' = las direcciones del bloque (como mucho 3), que la app baja ella misma (TATI no
-//                da las páginas que leyó). `quitados`: la lista de procesarRespuesta; `ruta`: {tramos, pasos, misiones,
-//                quitados: {misiones, puntos, pasos, tramos, textos}} de la guía de la IA, o null si no la trae;
-//                `dibujos`: {trazos, descartados} de los dibujos del bloque (procesarRespuesta), o null si no trae.
-//
-// Tarea 20: la guía que crea la IA (bloque `guiaNueva`). Cada turno lleva `puntoDeMarca` (las marcas de origen, con la
-// base, el personaje, su mapa y los pasos de la biblioteca: crearLectorGuias sobre `datos`). Con `guiaNueva`, la app:
-//   1. por cada dirección de sus puntos `web` que Claude leyó en esta pregunta (`r.paginas`; como mucho 3) busca el texto
-//      DE VERDAD de la página: la copia guardada en la biblioteca (guias\enlaces, cabecera «# Dirección:») o, si no hay,
-//      la baja (15 s cada una, a la vez; la que falla deja sus puntos fuera). El resumen de Claude nunca vale. Revisión
-//      final: las direcciones de los `pinesWeb` entran en el mismo cupo de 3 y cada pin se comprueba igual que un `web`
-//      (datosTurno.puntoDeWeb, que usa procesarRespuesta); esto se hace antes de procesar la respuesta, haya guía o no;
-//   2. la comprueba (comprobarGuiaNueva: misiones de la base o de la biblioteca, puntos y webs) y la pasa a guías del
-//      addon (guiasDeRuta), que son sus tramos;
-//   3. manda el primero en `guiaIA` con `abrirGuiaIA` (el jugador la pidió: se abre sola) y añade al texto, enteros, el
-//      resumen y lo que se ha quitado (lo que cortó guiaNuevaValida y lo de la comprobación); sin pasos, «sin_pasos».
-// Los demás tramos quedan pendientes por personaje: un «sigue» (esSigue) se contesta sin preguntar a la IA con el
-// siguiente. Sin pendientes, el «sigue» va a la IA como cualquier mensaje. Ronda 2 de abrir_guia (decisión 3): duran hasta
-// que se abre otra guía (abrirGuia, guiaNueva, crear_ruta o una rutaZona con guía) o pasan TRAMOS_CADUCAN_MS (T3: 7 días; antes 6 h, como
-// el latido; cada «sigue» vuelve a contar), aunque entre medias el jugador pregunte otra cosa o empiece una charla nueva,
-// y se guardan en <datos>\tramos-pendientes.json (escribirAtomico), así que valen también tras reiniciar la app. Los de
-// una acción de TATI (armarRespuesta) solo cambian cuando lo armado se publica (`confirmar`, M1).
-// abrirGuia ({guia, desde?, hasta?}: una guía de la biblioteca TAL CUAL, la IA solo elige cuál y desde dónde; también
-// abrir_guia de TATI, que llega aquí con ese bloque): la expande guiaBiblioteca.mjs (expandirGuia) con el lector de la
-// biblioteca, y sigue como la guiaNueva (2 y 3: la misma comprobación, guiasDeRuta, guiaIA con abrirGuiaIA y los tramos
-// pendientes). Cada tramo es una guía del addon y van como mucho 8; si la guía sigue, lo que falta queda con los tramos
-// pendientes (`biblioteca`: el pedido del resto): el «sigue» tras el último tramo la abre desde el paso siguiente, sin
-// preguntar a la IA. I1: un abrirGuia con ese mismo pedido mientras quedan tramos pendientes manda el siguiente de ellos
-// (así TATI, con el `siguiente` que le dio abrir_guia, no se salta ninguno). Con un id que no está en la biblioteca no hay
-// guía y el texto lo dice en una línea. Gana sobre una guiaNueva del mismo bloque.
-// Con rutaZona, `abrirGuiaIA` solo si el mensaje pide una guía o una ruta (pideGuia); entonces (revisión final) la ruta
-// se construye con `sinNivel` y `mazmorras`: nada quitado por nivel ni por mazmorra.
-// En registro.log solo van contadores: ni el título de la ruta ni las direcciones de las páginas.
-//
-//   recibirTrama(bytes) -> Promise   la carga de una trama (P1). La promesa acaba cuando el mensaje está contestado,
-//                                    publicado y sus timbres tocados (null si la trama no completa nada). Nunca se rechaza.
-//   publicarEstado(estados?) -> Promise   pone al día los estados (los que se pasan o, si no, comprueba) y publica el
-//                                    buzón: las 20 ranuras si aún no ha llegado ningún mensaje (sin timbre), o de r a r+15
-//                                    y de 1 a 16 con timbre (la 1…16, por si el juego se reinició y el addon volvió a la 1).
-//   estado(idioma = 'es') -> {motor, estadoMotor, texto, estados: {claude, codex}, enCola, seq, publicaciones, ultimo}
-//   alCambiar(fn) -> quitar          fn(estado()) en cada cambio
-//   inactivo() -> Promise            acaba cuando no queda nada en la cola ni por publicar (para las pruebas y al cerrar)
 import * as fsReal from 'node:fs';
 import { join } from 'node:path';
 import { leerTrama, crearReunidor } from './franja/mensajes.mjs';
 import { prepararTurno } from './contexto.mjs';
 import { leerGuiaRutas } from './guiasAddon.mjs';
 import { misionApiParaMensaje } from './comercio/misiones-api.mjs';
-import { SISTEMA, SISTEMA_TATI, construirEntrada, bloqueDatos, neutralizar } from './prompt.mjs';
+import { SISTEMA, construirEntrada } from './prompt.mjs';
 import { procesarRespuesta, renderizar, direccionesWeb } from './respuesta.mjs';
 import { comprobarGuiaNueva, guiasDeRuta, crearComprobadorWeb } from './rutaIA.mjs';
 import { expandirGuia, pedidoValido } from './guiaBiblioteca.mjs';
@@ -167,30 +37,28 @@ import { CARPETA_GUIAS } from './biblioteca/indice.mjs';
 import { CARPETA_ENLACES, textoDePagina } from './biblioteca/enlaces.mjs';
 import { construirRutaZona, resolverZona } from './rutaZona.mjs';
 import * as motorReal from './motor.mjs';
+import { MOTORES } from './motor.mjs';
+import { comprobar as comprobarAgy, resolverAgy } from './agy.mjs';
+import { comprobar as comprobarT3, resolverT3 } from './t3.mjs';
 import { comprobar as comprobarClaude, resolverClaude } from './claude.mjs';
 import { comprobar as comprobarCodex, resolverCodex } from './codex.mjs';
 import { tablaBuzon, escribirRanuras, escribirAtomico, aLuaSeguro, RANURAS, MAX_REGISTROS, MAX_RECIBIDOS } from './buzon.mjs';
-import { textoError, textoDetalle, textoHerramientas, textoGuiaNueva } from './textos.mjs';
+import { textoHerramientas, textoGuiaNueva } from './textos.mjs';
+import { textoErrorMotor, textoDetalleMotor } from './textos-motores.mjs';
 import { leerMisGuias, hablaDeGuias } from './misguias.mjs';
 import { NOMBRE_SERVIDOR, HERRAMIENTAS, turnoDe, escribirTurno, asegurarMcpHerramientas, mcpCodex } from './herramientas/config.mjs';
 import { carpetaDatos, leerConfig, sello } from './rutas.mjs';
 import { TURNOS } from './historial.mjs';
 import { log } from './registro.mjs';
-import { puenteDe, carpetaPuente } from './tati/config.mjs';
 const TURNOS_RECIENTES = 3; // las guías con pasos de cuántos turnos se recuerdan (por personaje)
-// Lo que la app guarda del último latido o mensaje (puente con TATI) vale para empujar tras un reinicio durante 6 h: una
-// tarde de juego. Más allá lo normal es que el juego se haya cerrado o recargado (las ranuras vuelven a la 1) y el
-// estado del personaje ya no dice nada; entonces sin_latido y TATI pide abrir el chat del juego.
-export const LATIDO_VALE_MS = 6 * 60 * 60 * 1000;
 export const MAX_COLA = 3; // mensajes a la vez (el que se contesta y los que esperan)
 export const MEMORIA_ESTADOS_MS = 60_000;
 export const RANURAS_POR_PUBLICACION = 16; // de r a r + 15
 export const MAX_HISTORIAL_CARACTERES = 4000; // lo que ocupa como mucho el historial en la entrada de la IA
 export const REINTENTO_BASE_MS = 60_000; // una base que no cargó se vuelve a pedir como mucho una vez por minuto
-const MOTORES = ['claude', 'codex'];
-const ESTADOS = ['ok', 'sin_instalar', 'sin_sesion', 'pago_por_uso', 'desconocido'];
+const ESTADOS = ['ok', 'sin_instalar', 'sin_sesion', 'sin_vincular', 'servidor_cerrado', 'pago_por_uso', 'desconocido'];
 // Errores tras los que el turno siguiente vuelve a comprobar las cuentas aunque no hayan pasado 60 s.
-const ERRORES_DE_CUENTA = new Set(['sin_instalar', 'sin_sesion', 'pago_por_uso', 'desconocido', 'sin_motor']);
+const ERRORES_DE_CUENTA = new Set(['sin_instalar', 'sin_sesion', 'sin_vincular', 'servidor_cerrado', 'pago_por_uso', 'desconocido', 'sin_motor']);
 const MAX_VISTOS = 1000;
 // T3 (B2, 17-nov: el tramo 2 se perdía en unas horas): los tramos pendientes de una guía duran hasta que se abre otra
 // guía pedida; esto es solo un seguro de unos 7 días (antes, 6 h como el latido).
@@ -257,9 +125,6 @@ function personajeDe(datosTurno) {
 }
 // La dirección que se pide: sin #fragmento y normalizada por urlDePagina (null si no es una página pública).
 const urlDePeticion = (url) => (typeof url === 'string' ? urlDePagina(url.replace(/#.*$/s, '')) : null);
-// S4/S5: las páginas «propias» de una respuesta: las direcciones de su bloque, que la app baja ella misma (TATI no dice
-// qué páginas leyó). El tope de MAX_PAGINAS_WEB lo pone paginasDeVerdad.
-const paginasPropias = (textoIA) => direccionesWeb(textoIA).map((url) => ({ url }));
 /** La r de una trama (la siguiente ranura del addon) acotada a 1…RANURAS (20); lo que no es un entero vale 1. */
 export function acotarRanura(r) {
     if (!Number.isInteger(r))
@@ -267,16 +132,24 @@ export function acotarRanura(r) {
     return Math.min(Math.max(r, 1), RANURAS);
 }
 /**
- * Las rutas de claude y codex, resueltas una vez por proceso (where.exe es lento) y vueltas a buscar si el archivo ya no
- * existe. `programas.claude` / `programas.codex` son getters: lo que da `resolverClaude()` / `resolverCodex()`, o null.
+ * Las rutas de agy, t3, claude y codex, resueltas una vez por proceso (where.exe es lento) y vueltas a buscar si el
+ * archivo ya no existe.
  */
-export function crearProgramas({ resolvedores = { claude: () => resolverClaude(), codex: () => resolverCodex() }, existe = fsReal.existsSync } = {}) {
+export function crearProgramas({ resolvedores = {
+    agy: (config) => resolverAgy({ config }),
+    t3: (config) => resolverT3({ config }),
+    claude: () => resolverClaude(),
+    codex: () => resolverCodex(),
+}, existe = fsReal.existsSync, } = {}) {
     const memoria = {};
-    const dar = (nombre) => {
+    const dar = (nombre, config) => {
+        const fn = resolvedores?.[nombre];
+        if (typeof fn !== 'function')
+            return null;
         const c = memoria[nombre];
         if (c && existe(c.ruta))
             return c;
-        const nuevo = resolvedores[nombre]();
+        const nuevo = fn(config);
         if (nuevo)
             memoria[nombre] = nuevo;
         else
@@ -284,6 +157,12 @@ export function crearProgramas({ resolvedores = { claude: () => resolverClaude()
         return nuevo || null;
     };
     return {
+        get agy() {
+            return dar('agy');
+        },
+        get t3() {
+            return dar('t3');
+        },
         get claude() {
             return dar('claude');
         },
@@ -344,13 +223,9 @@ function numeroDe(id) {
     const m = /-(\d{1,9})$/.exec(String(id));
     return m ? Number(m[1]) : null;
 }
-export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpetaDatos(), reloj, motor = motorReal, comprobar, programas, modulos, config, tiempoMax, raizVolumen, fs = fsReal, misionesApi, comercioDatos = async () => null, carpetaBase = null, herramientas = false, obtener = obtenerPagina, estadoJuego = null, puente, cerebro = null, estadoTati = cerebro ? () => cerebro.ultimo() : () => 'desconocido', } = {}) {
+export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpetaDatos(), reloj, motor = motorReal, comprobar, programas, modulos, config, tiempoMax, raizVolumen, fs = fsReal, misionesApi, comercioDatos = async () => null, carpetaBase = null, herramientas = false, obtener = obtenerPagina, } = {}) {
     const ahora = typeof reloj === 'function' ? reloj : reloj && typeof reloj.ahora === 'function' ? () => reloj.ahora() : Date.now;
     const programasDe = programas || PROGRAMAS;
-    const comprobadores = comprobar || {
-        claude: () => comprobarClaude(programasDe.claude),
-        codex: () => comprobarCodex(programasDe.codex),
-    };
     const leerLaConfig = () => {
         try {
             const c = typeof config === 'function' ? config() : config !== undefined ? config : leerConfig({ ...process.env, SNF_DATOS: datos });
@@ -360,15 +235,19 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             return {};
         }
     };
-    // S4: el puente con TATI (apagado si falla o no se sabe: entonces todo como siempre).
-    const elPuente = () => {
-        try {
-            const p = typeof puente === 'function' ? puente() : puenteDe(leerLaConfig());
-            return p && typeof p === 'object' && p.activo === true ? { activo: true, cerebro: p.cerebro === 'tati' ? 'tati' : 'snetforever' } : { activo: false };
-        }
-        catch {
-            return { activo: false };
-        }
+    const comprobadores = comprobar || {
+        agy: () => {
+            const cfg = leerLaConfig();
+            const prog = programas ? programas.agy : resolverAgy({ config: cfg });
+            return comprobarAgy(prog);
+        },
+        t3: () => {
+            const cfg = leerLaConfig();
+            const prog = programas ? programas.t3 : resolverT3({ config: cfg });
+            return comprobarT3(prog, { configT3: cfg?.t3 });
+        },
+        claude: () => comprobarClaude(programasDe.claude),
+        codex: () => comprobarCodex(programasDe.codex),
     };
     // La base: una promesa (o la base ya cargada) o una función que la carga. Si no carga, cada turno lo dice con «fallo»;
     // con una función se vuelve a pedir en un turno posterior, como mucho una vez por minuto.
@@ -424,9 +303,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
     }
     const rutaEstado = join(datos, 'estado.json');
     const guardado = leerEstado();
-    const rutaLatido = join(carpetaPuente(datos), 'latido.json');
-    let latidoGuardado = leerLatido(); // {pj, r, c, cuando} del último latido o mensaje (de esta ejecución o de otra)
-    let cadenaLatido = Promise.resolve();
     const reunidor = crearReunidor({ ahora });
     const vistos = new Map(); // «pj|id» ya admitidos en esta ejecución
     // 2.ª ronda: pj -> [[claves de las guías que entraron con pasos en un turno], …] de los últimos turnos (en memoria;
@@ -434,10 +310,7 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
     const guiasRecientes = new Map();
     // 17-nov: los personajes cuyo addon dijo que no pudo leer los talentos (se apunta una vez por personaje y sesión).
     const talentosAvisados = new Set();
-    // Tarea 20: pj -> {guias, mandados, cuando, biblioteca?}: los tramos de la guía de la IA que aún no se han mandado (ronda
-    // 3: solo los que quedan; `mandados`, cuántos se mandaron ya, para el «tramo i de n»).
-    // `biblioteca` (abrirGuia): {guia, desde, hasta?, sigue} el pedido con el que seguir y si a la guía le queda algo.
-    // Ronda 2: también en disco (ver leerPendientes).
+    // Tarea 20: pj -> {guias, mandados, cuando, biblioteca?}: los tramos de la guía de la IA que aún no se han mandado.
     const rutaPendientes = join(datos, 'tramos-pendientes.json');
     let cadenaPendientes = Promise.resolve();
     let pendientesSucios = false; // al cargar se descartó alguna entrada (mala o caducada): se vuelve a guardar
@@ -451,12 +324,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
     const lector = crearLectorGuias({ datos, fs, base: () => baseDelLector, idioma: () => idiomaDelLector });
     const oyentes = new Set();
     let rUltima = null; // la r del último mensaje (null hasta el primero de esta ejecución)
-    let cVisto = 0; // S4: el cursor más alto que ha mandado el addon (latidos y mensajes): el addon ignora seq <= cursor
-    let latidoApuntado = null; // S4: {r, cuando} del último «latido» que se apuntó en registro.log
-    let tatiEnCurso = null; // {pj, id, parado} del turno de TATI en marcha
-    const enCola = new Set(); // «pj|id» de los mensajes admitidos que aún no han empezado (como mucho MAX_COLA)
-    let paradoEnCola = null; // «pj|id» del mensaje de la cola que se pidió parar
-    let ultimoParar = null; // «pj|id» del último mensaje de parar
     let pendientes = 0;
     let cadenaTurnos = Promise.resolve();
     let cadenaPublicar = Promise.resolve();
@@ -526,64 +393,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         fs.mkdirSync(datos, { recursive: true });
         const contenido = JSON.stringify({ seq: guardado.seq, recibidos: guardado.recibidos, registros: guardado.registros });
         await escribirAtomico(fs, rutaEstado, contenido, { mover: (origen, nombre) => apartar(origen, nombre) });
-    }
-    // ---------- puente-tati/latido.json ----------
-    // Con el puente activo, lo último que se supo del addon por un latido o un mensaje: {version: 1, pj, r, c, cuando}
-    // (el personaje, la ranura siguiente del addon, el cursor más alto visto y la hora de la app). El contexto del juego lo
-    // guarda el estado del juego (puente-tati/estados.json). Tras un reinicio, empujar lo usa si es del mismo personaje y
-    // de hace LATIDO_VALE_MS como mucho. Uno roto (o con otra forma) va a la cuarentena de datos, como estado.json.
-    function leerLatido() {
-        let texto;
-        try {
-            texto = fs.readFileSync(rutaLatido, 'utf8');
-        }
-        catch {
-            return null;
-        }
-        try {
-            const j = JSON.parse(texto);
-            const bien = j && typeof j === 'object' && j.version === 1 && typeof j.pj === 'string' && j.pj !== ''
-                && Number.isInteger(j.r) && Number.isInteger(j.c) && j.c >= 0 && Number.isFinite(j.cuando);
-            if (!bien)
-                throw new Error('otra forma');
-            return { pj: j.pj, r: acotarRanura(j.r), c: j.c, cuando: j.cuando };
-        }
-        catch {
-            try {
-                apartar(rutaLatido, 'latido.json');
-                log('aviso', 'latido.json roto: apartado a la cuarentena');
-            }
-            catch {
-                log('error', 'latido.json roto y no se pudo apartar');
-            }
-            return null;
-        }
-    }
-    // Apunta (y guarda, en fila: la última escritura deja lo más nuevo) la r y el cursor de ahora para `pj`.
-    function guardarLatido(pj) {
-        if (typeof pj !== 'string' || pj === '' || rUltima === null)
-            return Promise.resolve();
-        latidoGuardado = { pj, r: rUltima, c: cVisto, cuando: ahora() };
-        const contenido = JSON.stringify({ version: 1, ...latidoGuardado });
-        const hecho = cadenaLatido.then(async () => {
-            fs.mkdirSync(carpetaPuente(datos), { recursive: true });
-            await escribirAtomico(fs, rutaLatido, contenido, { mover: (origen, nombre) => apartar(origen, nombre) });
-        }).catch((e) => {
-            log('aviso', `latido.json no se pudo guardar (${e?.code || e?.name || 'Error'})`);
-        });
-        cadenaLatido = hecho;
-        return hecho;
-    }
-    // Sin latido ni mensaje en esta ejecución: toma la r y el cursor de lo guardado si es de `pj` y reciente. -> boolean
-    function recuperarLatido(pj) {
-        const g = latidoGuardado;
-        const edad = g ? ahora() - g.cuando : NaN;
-        if (!g || g.pj !== pj || !(edad >= 0 && edad <= LATIDO_VALE_MS))
-            return false;
-        rUltima = g.r;
-        cVisto = Math.max(cVisto, g.c);
-        log('info', 'tati: la ranura del addon, de lo guardado');
-        return true;
     }
     // ---------- tramos-pendientes.json ----------
     // Ronda 2 (decisión 3): {version: 1, pjs: {pj: {guias, mandados, cuando, biblioteca?}}}. Al arrancar se cargan los que no
@@ -678,6 +487,8 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
     const tramoDeLaGuia = (pj, clave) => tramoDePendientes(clave, typeof clave === 'string' && clave.startsWith('IA\\') ? pendientesDe(pj) : null);
     // ---------- estados de las cuentas ----------
     async function pedir(m) {
+        if (typeof comprobadores[m] !== 'function')
+            return { estado: 'sin_instalar' };
         try {
             const e = await comprobadores[m]();
             return e && typeof e === 'object' ? e : { estado: 'desconocido', motivo: 'no se pudo comprobar la cuenta' };
@@ -690,11 +501,11 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         const t = ahora();
         if (estados && !reComprobar && t - estadosCuando < MEMORIA_ESTADOS_MS)
             return estados;
-        const [claude, codex] = await Promise.all(MOTORES.map(pedir));
-        estados = { claude, codex };
+        const resultados = await Promise.all(MOTORES.map(pedir));
+        estados = Object.fromEntries(MOTORES.map((m, i) => [m, resultados[i]]));
         estadosCuando = t;
         reComprobar = false;
-        log('info', `cuentas: claude ${estadoDe(estados, 'claude')}, codex ${estadoDe(estados, 'codex')}`);
+        log('info', `cuentas: ${MOTORES.map((m) => `${m} ${estadoDe(estados, m)}`).join(', ')}`);
         avisar();
         return estados;
     }
@@ -713,7 +524,7 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             motor: em.motor,
             estadoMotor: em.estado,
             texto: em.texto,
-            estados: { claude: estados ? estadoDe(estados, 'claude') : 'desconocido', codex: estados ? estadoDe(estados, 'codex') : 'desconocido' },
+            estados: Object.fromEntries(MOTORES.map((m) => [m, estados ? estadoDe(estados, m) : 'desconocido'])),
             enCola: pendientes,
             seq: guardado.seq,
             publicaciones,
@@ -752,16 +563,18 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             return Promise.resolve(false);
         }
     }
-    // Cabecera del buzón (Ruling F4-34): `motor` es un ESTADO (el addon lo lee así) y `motorNombre` el motor.
-    //   claude, codex   el estado de cada uno
-    //   motor           'ok' si hay uno listo; con un motor forzado, su estado; en auto sin ninguno en ok, el de Claude si
-    //                   está instalado y si no el de Codex
-    //   motorNombre     'claude' | 'codex' (el que se usa, o el forzado); sin él (nil) si no se usaría ninguno
-    //   sabeParar       true siempre: esta app entiende el mensaje `parar` (a una vieja le entraría como una pregunta)
-    //   latido          (S4) true solo con el puente con TATI activo: el addon manda entonces sus latidos
-    //   Con el cerebro 'tati' (S4): motorNombre 'tati' y motor el estado que da `estadoTati()`.
+    // Cabecera del buzón: `motor` es un ESTADO (el addon lo lee así) y `motorNombre` el motor.
+    //   agy, t3, claude, codex   el estado de cada uno
+    //   motor                    'ok' si hay uno listo; con un motor forzado, su estado; en auto sin ninguno en ok, el del
+    //                            primer motor instalado (o 'sin_instalar' si ninguno lo está)
+    //   motorNombre              'agy' | 't3' | 'claude' | 'codex' (el que se usa, o el forzado); sin él si no hay ninguno
     function cabecera() {
-        const c = { claude: estadoDe(estados, 'claude'), codex: estadoDe(estados, 'codex'), sabeParar: true };
+        const c = {
+            agy: estadoDe(estados, 'agy'),
+            t3: estadoDe(estados, 't3'),
+            claude: estadoDe(estados, 'claude'),
+            codex: estadoDe(estados, 'codex'),
+        };
         let e = { error: 'sin_motor' };
         try {
             if (estados)
@@ -779,31 +592,15 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             c.motorNombre = e.motor;
         }
         else {
-            c.motor = c.claude !== 'sin_instalar' ? c.claude : c.codex;
+            const instalado = MOTORES.find((m) => c[m] !== 'sin_instalar');
+            c.motor = instalado ? c[instalado] : 'sin_instalar';
         }
-        const p = elPuente();
-        if (p.activo) {
-            c.latido = true;
-            if (p.cerebro === 'tati') {
-                let et = 'desconocido';
-                try {
-                    et = estadoTati();
-                }
-                catch {
-                    // se queda en desconocido
-                }
-                c.motor = ESTADOS.includes(et) ? et : 'desconocido';
-                c.motorNombre = 'tati';
-            }
-        }
-        if (tatiEnCurso)
-            c.turno = tatiEnCurso.id;
         return c;
     }
     // Un registro de error en lugar de otro que no se puede pasar a Lua (mismo seq, pj y msg).
     const sustitutoDe = (r, idioma) => ({
         seq: r.seq, pj: typeof r.pj === 'string' ? r.pj : '', msg: typeof r.msg === 'string' ? r.msg : '', t: 'error', tipo: 'fallo',
-        texto: renderizar(textoError('fallo', textoDetalle('interno', idioma), idioma)),
+        texto: renderizar(textoErrorMotor('fallo', textoDetalleMotor('interno', idioma), idioma)),
     });
     function textoBuzon(idioma) {
         const datosBuzon = {
@@ -875,16 +672,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             }
             const conToque = conTimbre && r.escritas.length > 0;
             const toque = conToque ? tocar('timbre') : Promise.resolve(false);
-            // S4 (Ruling P8): cada publicación con timbre hace que el addon lea una ranura más; se cuenta aquí, en un solo
-            // sitio (respuestas, errores, «ocupado», estados y registros de TATI). Con el puente apagado, nunca.
-            if (conToque && estadoJuego && elPuente().activo) {
-                try {
-                    await estadoJuego.gastar();
-                }
-                catch (e) {
-                    log('aviso', `tati: la ranura gastada no se pudo guardar (${e?.code || e?.name || 'Error'})`);
-                }
-            }
             avisar();
             return { ...r, toque };
         });
@@ -915,50 +702,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         return registro;
     }
     const terminar = (peticion, parcial, toques) => rematar(registrar(peticion, parcial), toques);
-    // S4: un registro de TATI, que no contesta a ninguna pregunta: `{seq, pj, msg: 'tati-<seq>', origen: 'tati', ...parcial}`
-    // (seq, pj, msg y origen los pone siempre el núcleo; seq por encima del cursor del addon), para el personaje del último
-    // latido (o `pj`), publicado con las ranuras 1…16 y r…r+15 y timbre (que gasta la ranura en publicar). Con el puente apagado, sin personaje conocido, sin ranuras o sin ningún latido ni mensaje en esta
-    // ejecución (revisión final: no se sabe la ranura del addon; antes se escribía sin timbre y el juego no lo veía) ni
-    // nada guardado que valga (recuperarLatido: mismo personaje y reciente), nada.
-    // -> {registro} | {error: 'sin_puente' | 'sin_personaje' | 'sin_ranuras' | 'sin_latido'}
-    async function empujar({ pj, parcial, idioma } = {}) {
-        if (!elPuente().activo) {
-            log('aviso', 'tati: registro sin_puente');
-            return { error: 'sin_puente' };
-        }
-        const ultimo = estadoJuego ? estadoJuego.ultimo() : null;
-        const quien = typeof pj === 'string' && pj !== '' ? pj : ultimo?.pj;
-        if (!ultimo || typeof quien !== 'string' || quien === '') {
-            log('aviso', 'tati: registro sin_personaje');
-            return { error: 'sin_personaje' };
-        }
-        if (estadoJuego.ranurasQuedan() === 0) {
-            log('aviso', 'tati: registro sin_ranuras');
-            return { error: 'sin_ranuras' };
-        }
-        if (rUltima === null && !recuperarLatido(quien)) {
-            log('aviso', 'tati: registro sin_latido');
-            return { error: 'sin_latido' };
-        }
-        const lengua = (idioma ?? ultimo.mensaje?.idioma) === 'en' ? 'en' : 'es';
-        const { seq: _seq, pj: _pj, msg: _msg, origen: _origen, ...resto } = parcial && typeof parcial === 'object' ? parcial : {};
-        const seq = Math.max(guardado.seq, cVisto) + 1;
-        // Como en registrar: todo texto que va al chat del juego sale de renderizar (los errores aquí).
-        const texto = resto.t === 'error' && typeof resto.texto === 'string' ? renderizar(resto.texto) : resto.texto;
-        const registro = limpio({ seq, pj: quien, msg: `tati-${seq}`, origen: 'tati', ...resto, texto });
-        guardado.seq = seq;
-        guardado.registros = [...guardado.registros, registro].sort((a, b) => a.seq - b.seq).slice(-MAX_REGISTROS);
-        log('info', `tati: registro ${seq} (${registro.t}${registro.tipo ? ` ${registro.tipo}` : ''})`);
-        try {
-            const r = await publicar({ idioma: lengua, primeras: true, conTimbre: true });
-            await r.toque;
-        }
-        catch {
-            // ya apuntado en publicar
-        }
-        avisar();
-        return { registro };
-    }
     // ---------- el turno ----------
     async function anadirHistorial(pj, t, texto) {
         if (!historial)
@@ -980,7 +723,7 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         }
     }
     // Texto de P6 con el detalle (o el motivo) en el idioma del mensaje: lo que no se reconoce pasa al genérico.
-    const textoDe = (tipo, detalle, idioma, m) => textoError(tipo, textoDetalle(detalle, idioma), idioma, m);
+    const textoDe = (tipo, detalle, idioma, m) => textoErrorMotor(tipo, textoDetalleMotor(detalle, idioma), idioma, m);
     // Sin motor en ok: el error que mejor explica qué pasa.
     function errorDeEleccion(eleccion, est, idioma) {
         if (eleccion.motor) {
@@ -989,13 +732,13 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         }
         const instalados = MOTORES.filter((m) => estadoDe(est, m) !== 'sin_instalar');
         if (instalados.length === 0)
-            return { tipo: 'sin_instalar', texto: textoError('sin_instalar', '', idioma, 'claude') };
+            return { tipo: 'sin_instalar', texto: textoErrorMotor('sin_instalar', '', idioma, 'claude') };
         if (instalados.length === 1) {
             const m = instalados[0];
             const tipo = estadoDe(est, m);
             return { tipo, texto: textoDe(tipo, motivoDe(est, m), idioma, m), motor: m };
         }
-        return { tipo: 'sin_motor', texto: textoError('sin_motor', '', idioma) };
+        return { tipo: 'sin_motor', texto: textoErrorMotor('sin_motor', '', idioma) };
     }
     // Tarea 14 (revisión 1): el texto renderizado de la respuesta con el aviso entero en su última línea. El cuerpo se
     // recorta (con «…») si hace falta para que los dos quepan en los topes de renderizar. Tarea 20: el pie puede llevar
@@ -1011,6 +754,8 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
     // puede; 'no_arrancaron' si el stream dice que nuestro servidor no quedó conectado y no se usó ninguna de nuestras
     // herramientas (sin dato, como en json, no se dice nada). Con Codex: 'codex' si el mensaje habla de guías.
     function avisoHerramientas(r, conHerramientas, texto) {
+        if (r.motor !== 'claude' && r.motor !== 'codex')
+            return null;
         if (r.motor === 'codex') {
             // 22-nov: Codex ya las usa; el aviso solo sale si esta vez no pudo y el mensaje iba de guías.
             if (conHerramientas && r.sinHerramientas !== true && r.mcpFallo !== true)
@@ -1420,28 +1165,8 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             dibujos: res.cuentaDibujos ?? null, confirmar,
         };
     }
-    // S4: armar a partir de un mensaje del juego (el de un latido o uno normal) y del texto de una respuesta, sin preguntar a
-    // nadie ni publicar nada. `paginas`: null = como sin stream-json (no se mira ninguna página); 'propias' = las direcciones
-    // del bloque (direccionesWeb; como mucho MAX_PAGINAS_WEB, que pone paginasDeVerdad), que la app baja ella misma; o la
-    // lista [{url}] de las que se leyeron. `pj` por defecto el del último estado del juego. Puede rechazarse (la base que
-    // no carga, por ejemplo). -> {parcial, historia, quitados, ruta, dibujos} (los tres últimos, como en armar)
-    async function armarRespuesta({ pj = estadoJuego?.ultimo()?.pj, mensaje, texto, idioma, id = 'tati', paginas = null, motor: nombreMotor } = {}) {
-        const m = mensaje && typeof mensaje === 'object' ? mensaje : {};
-        const lengua = (idioma ?? m.idioma) === 'en' ? 'en' : 'es';
-        const textoIA = typeof texto === 'string' ? texto : '';
-        const b = await obtenerBase();
-        const { datosTurno, pjRuta } = await datosDelTurno(b, { pj, id, mensaje: m, idioma: lengua, recordar: false });
-        const leidas = paginas === 'propias' ? paginasPropias(textoIA) : Array.isArray(paginas) ? paginas : null;
-        const { parcial, historia, quitados, ruta, dibujos, confirmar } = await armar({
-            b, pj, id, texto: typeof m.texto === 'string' ? m.texto : '', idioma: lengua, datosTurno, pjRuta, textoIA, leidas, nombreMotor,
-            aviso: null, diferir: true, redRuta: false,
-        });
-        return { parcial, historia, quitados, ruta, dibujos, confirmar };
-    }
     // Un «sigue» tras el último tramo de una guía de la biblioteca que sigue: la abre desde el paso siguiente (el pedido
     // abrirGuia que guardaron los tramos pendientes), como si la IA hubiera contestado con ese bloque, sin preguntarle.
-    // Ronda 3 (m3): los pendientes (`pendientes`) se quitan solo cuando ya se ha armado: si algo falla antes (la base que no
-    // carga), la continuación sigue ahí para el siguiente «sigue». Si armar trae una guía nueva, ya los ha sustituido.
     async function seguirLaGuia({ pj, id, mensaje, idioma, texto, continuar, pendientes }) {
         const b = await obtenerBase();
         const { datosTurno, pjRuta } = await datosDelTurno(b, { pj, id, mensaje, idioma, recordar: true });
@@ -1451,63 +1176,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         if (tramosPendientes.get(pj) === pendientes)
             quitarPendientes(pj);
         return { parcial, historia };
-    }
-    // S5: un turno con TATI como cerebro, sin mirar las cuentas ni preguntar a Claude o Codex. -> {parcial, historia?}
-    async function turnoTati({ pj, id, mensaje, idioma, texto, t0 }) {
-        const este = { pj, id, parado: false };
-        tatiEnCurso = este;
-        try {
-            // La cabecera con `turno`, sin timbre: no gasta ranura y el jugador sin sonido la ve en sus repasos.
-            await publicar({ conTimbre: false, idioma }).catch(() => { });
-            const b = await obtenerBase();
-            const { datosTurno, pjRuta } = await datosDelTurno(b, { pj, id, mensaje, idioma, recordar: true });
-            if (este.parado)
-                return detenidoSinPreguntar(id, idioma, t0);
-            const n = numeroDe(id);
-            const pulso = n === null ? null : (n % 2 === 0 ? 'recibido_par' : 'recibido_impar');
-            let pulsoPendiente = false;
-            const alSeguir = () => {
-                // Con otro mensaje suyo detrás, este pulso se tomaría por el acuse de ese (solo llevan la paridad).
-                if (!pulso || pulsoPendiente || hayDetras(pj))
-                    return;
-                pulsoPendiente = true;
-                tocar(pulso).then(() => { pulsoPendiente = false; });
-            };
-            const r = await cerebro.turno({
-                instrucciones: SISTEMA_TATI, datos: bloqueDatos(datosTurno.datos), texto: neutralizar(texto), idioma, nueva: mensaje.nueva === true, alSeguir,
-            });
-            if (!r || !r.ok) {
-                const tipo = typeof r?.tipo === 'string' ? r.tipo : 'fallo';
-                if (tipo === 'detenido')
-                    log('info', `mensaje ${id}: tati detenido en ${ahora() - t0} ms`);
-                else
-                    log('aviso', `mensaje ${id}: tati error ${tipo} en ${ahora() - t0} ms`);
-                return { parcial: { t: 'error', tipo, texto: textoDe(tipo, r?.detalle, idioma, 'tati'), motor: 'tati' } };
-            }
-            // Como armarRespuesta con paginas 'propias', con los datos de este turno (no se vuelven a preparar).
-            const { parcial, historia, quitados } = await armar({
-                b, pj, id, texto, idioma, datosTurno, pjRuta, textoIA: r.texto, leidas: paginasPropias(r.texto), nombreMotor: 'tati', aviso: null,
-            });
-            log('info', `mensaje ${id}: tati contestó en ${ahora() - t0} ms (${quitados.length} quitados)`);
-            return { parcial, historia };
-        }
-        finally {
-            // Antes del registro: la publicación del final ya sale sin `turno`.
-            if (tatiEnCurso === este)
-                tatiEnCurso = null;
-        }
-    }
-    // ¿Hay en la cola algún mensaje de `pj` esperando?
-    function hayDetras(pj) {
-        for (const clave of enCola)
-            if (clave.slice(0, clave.lastIndexOf('|')) === pj)
-                return true;
-        return false;
-    }
-    // Un turno parado antes de llegar a TATI.
-    function detenidoSinPreguntar(id, idioma, t0) {
-        log('info', `mensaje ${id}: tati detenido en ${ahora() - t0} ms`);
-        return { parcial: { t: 'error', tipo: 'detenido', texto: textoDe('detenido', '', idioma, 'tati'), motor: 'tati' } };
     }
     async function turno({ pj, id, mensaje, idioma }) {
         const t0 = ahora();
@@ -1519,24 +1187,12 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
                 guiasRecientes.delete(pj);
                 await anadirHistorial(pj, 'nueva', '');
             }
-            // Le ha tocado: si se pidió parar mientras esperaba en la cola, no se pregunta a nadie.
-            const claveCola = `${pj}|${id}`;
-            enCola.delete(claveCola);
-            if (paradoEnCola === claveCola) {
-                paradoEnCola = null;
-                return detenidoSinPreguntar(id, idioma, t0);
-            }
             // Tarea 20: con tramos pendientes, un «sigue» se contesta aquí, sin preguntar a la IA.
             const tramo = siguienteTramo(pj, texto, idioma, id);
             if (tramo?.continuar)
                 return await seguirLaGuia({ pj, id, mensaje, idioma, texto, continuar: tramo.continuar, pendientes: tramo.pendientes });
             if (tramo)
                 return tramo;
-            // Ronda 2 (decisión 3): otra pregunta ya no borra los tramos pendientes; solo otra guía (la de este turno, si la
-            // trae) o los 7 días (T3).
-            // S5: con TATI como cerebro, ni cuentas ni motores.
-            if (cerebro && elPuente().cerebro === 'tati')
-                return await turnoTati({ pj, id, mensaje, idioma, texto, t0 });
             const est = await estadosMotores();
             const cfg = leerLaConfig();
             const eleccion = motor.elegirMotor(cfg, est, mensaje.modelo);
@@ -1552,7 +1208,7 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             // 22-nov: con Codex, el mismo servidor con solo las que leen.
             let conHerramientas = null;
             let aviso = null;
-            if (herramientas === true && MOTORES.includes(eleccion.motor)) {
+            if (herramientas === true && (eleccion.motor === 'claude' || eleccion.motor === 'codex')) {
                 try {
                     await escribirTurno(datos, turnoDe(mensaje, { carpetaBase }), { fs });
                     conHerramientas = eleccion.motor === 'codex'
@@ -1567,7 +1223,16 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             // Prueba B: solo si la pregunta va de verdad con las herramientas, la entrada lleva la línea que pide usarlas.
             const entrada = construirEntrada({ datos: datosTurno.datos, historial: recientes(pj), texto, herramientas: Boolean(conHerramientas) });
             const r = await motor.preguntar({
-                config: cfg, estados: est, iaModelo: mensaje.modelo, sistema: SISTEMA, entrada, tiempoMax, programas: programasDe, modulos,
+                config: cfg,
+                estados: est,
+                iaModelo: mensaje.modelo,
+                sistema: SISTEMA,
+                entrada,
+                nueva: mensaje.nueva === true,
+                pj,
+                tiempoMax,
+                programas: programasDe,
+                modulos,
                 ...(conHerramientas ? { herramientas: conHerramientas } : {}),
             });
             if (!r || !r.ok) {
@@ -1585,7 +1250,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
                 aviso = avisoHerramientas(r, conHerramientas, texto) ?? aviso;
             if (aviso)
                 log('aviso', `mensaje ${id}: herramientas ${aviso}`);
-            // S4: lo que la app hace con el texto de la respuesta va en armar (lo usan también las acciones de TATI).
             const { parcial, historia, quitados } = await armar({
                 b, pj, id, texto, idioma, datosTurno, pjRuta, textoIA: r.texto, leidas: r.paginas ?? null, nombreMotor: r.motor, aviso,
             });
@@ -1598,63 +1262,15 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         }
     }
     // ---------- recibir ----------
-    // S4: apunta el estado del juego de `pj` para TATI (un fallo no para nada; nunca con nombres en registro.log).
-    function apuntarEstado(pj, mensaje, r) {
-        if (!estadoJuego)
-            return Promise.resolve();
-        try {
-            return Promise.resolve(estadoJuego.apuntar(pj, mensaje, r)).catch((e) => {
-                log('aviso', `latido: no se pudo guardar (${e?.code || e?.name || 'Error'})`);
-            });
-        }
-        catch (e) {
-            log('aviso', `latido: no se pudo guardar (${e?.code || e?.name || 'Error'})`);
-            return Promise.resolve();
-        }
-    }
     function admitir(completo) {
         const { pj, id } = completo;
-        // Revisión final (M1): un latido que no se puede leer no es un mensaje del jugador: se descarta sin más (ni error en
-        // el chat, ni recibidos, ni ranura gastada). Los ids de los mensajes nunca acaban en -L<n>. Igual un «parar» (-P<k>).
-        if (completo.error && /-L\d+$/.test(String(id))) {
-            log('aviso', 'latido: ilegible');
-            return Promise.resolve(null);
-        }
-        if (completo.error && /-P\d+$/.test(String(id))) {
-            log('aviso', 'parar: ilegible');
-            return Promise.resolve(null);
-        }
-        const leido = !completo.error && completo.mensaje && typeof completo.mensaje === 'object' ? completo.mensaje : null;
-        // S4: un latido (solo con el puente activo; si no, se ignora) guarda el estado y su r, y nada más: ni cola, ni
-        // registro, ni timbres, ni recibidos, ni historial, ni seq.
-        if (leido?.tipo === 'latido') {
-            if (!elPuente().activo)
-                return Promise.resolve(null);
-            rUltima = acotarRanura(completo.r);
-            cVisto = Math.max(cVisto, entero(completo.c));
-            // registro.log: «latido» solo si cambia la r o ha pasado un minuto desde el último apuntado.
-            const t = ahora();
-            if (!latidoApuntado || latidoApuntado.r !== rUltima || t - latidoApuntado.cuando >= 60_000) {
-                latidoApuntado = { r: rUltima, cuando: t };
-                log('info', 'latido');
-            }
-            return Promise.all([apuntarEstado(pj, leido, completo.r), guardarLatido(pj)]).then(() => null);
-        }
-        if (leido?.tipo === 'parar')
-            return admitirParar(completo, leido);
         const clave = `${pj}|${id}`;
         if (vistos.has(clave) || guardado.recibidos[pj] === id)
             return Promise.resolve(null);
         vistos.set(clave, true);
         while (vistos.size > MAX_VISTOS)
             vistos.delete(vistos.keys().next().value);
-        cVisto = Math.max(cVisto, entero(completo.c));
-        // S4: con el puente activo, un mensaje normal también cuenta como latido.
-        if (leido && elPuente().activo)
-            apuntarEstado(pj, leido, completo.r);
         rUltima = acotarRanura(completo.r);
-        if (elPuente().activo)
-            guardarLatido(pj);
         const toques = [];
         const n = numeroDe(id);
         if (n !== null)
@@ -1674,11 +1290,10 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             if (mensaje.nueva === true)
                 guiasRecientes.delete(pj);
             const nueva = mensaje.nueva === true ? anadirHistorial(pj, 'nueva', '') : Promise.resolve();
-            const hecho = terminar(peticion, { t: 'error', tipo: 'ocupado', texto: textoError('ocupado', '', idioma) }, toques);
+            const hecho = terminar(peticion, { t: 'error', tipo: 'ocupado', texto: textoErrorMotor('ocupado', '', idioma) }, toques);
             return Promise.all([hecho, nueva]).then(([registro]) => registro);
         }
         pendientes++;
-        enCola.add(clave);
         avisar();
         const paso = cadenaTurnos.then(async () => {
             const { parcial, historia } = await turno(peticion);
@@ -1695,36 +1310,6 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
             avisar();
         });
         return paso.then((hecho) => rematar(hecho, toques)).catch(() => null);
-    }
-    // El botón de parar del chat: ni cola, ni registro, ni recibidos, ni historial, ni seq. Su r y su cursor sí valen, como
-    // los de un latido: sin sonido, el addon puede haber gastado ranuras en sus repasos desde que mandó el mensaje.
-    function admitirParar({ pj, id, r, c }, { turno: idTurno }) {
-        // Vale el turno de TATI que esté en marcha, aunque entretanto se haya elegido otro cerebro.
-        if (!cerebro || (!tatiEnCurso && elPuente().cerebro !== 'tati'))
-            return Promise.resolve(null);
-        const clave = `${pj}|${id}`;
-        if (ultimoParar === clave)
-            return Promise.resolve(null);
-        ultimoParar = clave;
-        rUltima = acotarRanura(r);
-        cVisto = Math.max(cVisto, entero(c));
-        const delPj = tatiEnCurso && tatiEnCurso.pj === pj ? tatiEnCurso : null;
-        const pararEnCurso = () => {
-            delPj.parado = true; // por si aún no ha llegado a preguntar a TATI
-            log('info', `mensaje ${delPj.id}: parar`);
-            return Promise.resolve().then(() => cerebro.parar()).then(() => null, () => null);
-        };
-        if (delPj && delPj.id === idTurno)
-            return pararEnCurso();
-        const objetivo = `${pj}|${idTurno}`;
-        if (enCola.has(objetivo)) {
-            paradoEnCola = objetivo;
-            log('info', `mensaje ${idTurno}: parar en la cola`);
-            // Un turno suyo anterior (p. ej. de antes de un /reload) es lo que lo tiene esperando: se para también.
-            if (delPj)
-                return pararEnCurso();
-        }
-        return Promise.resolve(null);
     }
     function recibirTrama(bytes) {
         try {
@@ -1746,9 +1331,9 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
                     return { estado: v };
                 if (v && typeof v === 'object')
                     return v;
-                return estados?.[m] ?? { estado: 'desconocido' };
+                return estados?.[m] ?? { estado: 'sin_instalar' };
             };
-            estados = { claude: de('claude'), codex: de('codex') };
+            estados = Object.fromEntries(MOTORES.map((m) => [m, de(m)]));
             estadosCuando = ahora();
             reComprobar = false;
         }
@@ -1769,15 +1354,13 @@ export function crearNucleo({ base, addonsDir, timbres, historial, datos = carpe
         for (;;) {
             const turnos = cadenaTurnos;
             const pub = cadenaPublicar;
-            const lat = cadenaLatido;
             const pen = cadenaPendientes;
             await turnos;
             await pub;
-            await lat;
             await pen;
-            if (turnos === cadenaTurnos && pub === cadenaPublicar && lat === cadenaLatido && pen === cadenaPendientes)
+            if (turnos === cadenaTurnos && pub === cadenaPublicar && pen === cadenaPendientes)
                 return;
         }
     }
-    return { recibirTrama, publicarEstado, estado, alCambiar, inactivo, recargarBase, baseActual: () => baseLista, empujar, armarRespuesta };
+    return { recibirTrama, publicarEstado, estado, alCambiar, inactivo, recargarBase, baseActual: () => baseLista };
 }
