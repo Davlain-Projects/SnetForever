@@ -78,10 +78,10 @@ import * as motorReal from './motor.mjs';
 import { MOTORES, VALORES_MOTOR } from './motor.mjs';
 import { comprobar as comprobarAgy } from './agy.mjs';
 import { comprobar as comprobarT3, resolverT3, vincularProyecto as vincularProyectoT3 } from './t3.mjs';
-import { comprobar as comprobarClaude } from './claude.mjs';
-import { comprobar as comprobarCodex } from './codex.mjs';
+import { comprobar as comprobarClaude, leerCatalogoModelosClaude } from './claude.mjs';
+import { comprobar as comprobarCodex, leerCatalogoModelosCodex } from './codex.mjs';
 import { NOMBRES_MOTOR, TEXTOS_APP, textoBandejaMotor, textoMotorCorto, textoSinMotor } from './textos.mjs';
-import { textoDetalleMotor } from './textos-motores.mjs';
+import { textoDetalleMotor, textoPistaMotorOk } from './textos-motores.mjs';
 import { raizDelJuego } from './menuAvisos.mjs';
 import { enviar } from './actualizar/red.mjs';
 import { crearIndice, CARPETA_GUIAS } from './biblioteca/indice.mjs';
@@ -450,8 +450,8 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             const cfg = leerConfigSeguro();
             return comprobarT3(programasApp.t3, { configT3: cfg?.t3, trabajo: trabajoActual(), env: entorno });
         },
-        claude: () => comprobarClaude(programasApp.claude),
-        codex: () => comprobarCodex(programasApp.codex),
+        claude: () => comprobarClaude(programasApp.claude, { env: entorno }),
+        codex: () => comprobarCodex(programasApp.codex, { env: entorno }),
     };
     const ahora = typeof deps.reloj === 'function' ? deps.reloj : deps.reloj?.ahora ? () => deps.reloj.ahora() : Date.now;
     const periodos = { ...PERIODOS, ...(deps.intervalos || {}) };
@@ -590,18 +590,16 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             ? 'servidor_cerrado'
             : (typeof info?.estado === 'string' ? info.estado : 'desconocido');
         if (estEfectivo === 'ok') {
-            if (id === 'agy') {
-                const nombres = Array.isArray(info?.catalogoModelos) && info.catalogoModelos.length > 0
-                    ? info.catalogoModelos.slice(0, 3).map((m) => m.nombre || m.id).filter(Boolean)
-                    : (Array.isArray(info?.modelos) ? info.modelos.slice(0, 3) : []);
-                if (nombres.length > 0)
-                    return `${T.ui.pistas.ok} (${nombres.join(', ')})`;
-            }
             if (id === 't3' && Array.isArray(info?.suscripciones) && info.suscripciones.length > 0) {
                 const nombres = info.suscripciones.map((s) => s.nombre || s.id).filter(Boolean).join(', ');
                 if (nombres)
                     return T.ui.t3SuscripcionesHint(nombres);
             }
+            const nModelos = Array.isArray(info?.catalogoModelos) && info.catalogoModelos.length > 0
+                ? info.catalogoModelos.length
+                : (Array.isArray(info?.modelos) ? info.modelos.length : 0);
+            if (nModelos > 0)
+                return textoPistaMotorOk(nModelos, idiomaActual);
             return T.ui.pistas.ok;
         }
         if (typeof info?.motivo === 'string' && info.motivo.trim()) {
@@ -625,15 +623,30 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         };
         const agyInfo = estado.estados?.agy;
         const t3Info = estado.estados?.t3;
+        const claudeInfo = estado.estados?.claude;
+        const codexInfo = estado.estados?.codex;
         const agyCatalogo = Array.isArray(agyInfo?.catalogoModelos)
             ? agyInfo.catalogoModelos
             : (Array.isArray(agyInfo?.modelos) ? agyInfo.modelos.map((id) => ({ id, nombre: id })) : []);
+        const claudeCatalogo = Array.isArray(claudeInfo?.catalogoModelos) && claudeInfo.catalogoModelos.length > 0
+            ? claudeInfo.catalogoModelos
+            : (Array.isArray(claudeInfo?.modelos) && claudeInfo.modelos.length > 0
+                ? claudeInfo.modelos.map((id) => ({ id, nombre: id }))
+                : leerCatalogoModelosClaude({ env: entorno }));
+        const codexCatalogo = Array.isArray(codexInfo?.catalogoModelos) && codexInfo.catalogoModelos.length > 0
+            ? codexInfo.catalogoModelos
+            : (Array.isArray(codexInfo?.modelos) && codexInfo.modelos.length > 0
+                ? codexInfo.modelos.map((id) => ({ id, nombre: id }))
+                : leerCatalogoModelosCodex({ env: entorno }));
         const estadoJuego = captura?.juego === true ? (captura.primerPlano ? 'ok' : 'aviso') : 'inactivo';
+        const textoJuegoUi = captura?.juego === true
+            ? (textoJuego || T.juego.listo)
+            : (estado.addonsDir ? T.ui.juegoCerrado : (textoJuego || T.juego.no));
         return {
             version: VERSION,
             idioma: config.idioma === 'es' || config.idioma === 'en' ? config.idioma : 'auto',
             idiomaEfectivo: idiomaActual,
-            juego: { texto: textoJuego || T.juego.no, estado: estadoJuego },
+            juego: { texto: textoJuegoUi, estado: estadoJuego },
             motorElegido: VALORES_MOTOR.includes(config.motor) ? config.motor : 'auto',
             motorActivo: eleccion && !eleccion.error ? eleccion.motor : null,
             inicio: estado.inicio === true,
@@ -667,10 +680,16 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
                 claude: {
                     ...estMotor('claude'),
                     ruta: typeof config.claude?.ruta === 'string' ? config.claude.ruta : '',
+                    modelo: typeof config.claude?.modelo === 'string' ? config.claude.modelo : '',
+                    modelos: claudeCatalogo.map((m) => m.id),
+                    catalogoModelos: claudeCatalogo,
                 },
                 codex: {
                     ...estMotor('codex'),
                     ruta: typeof config.codex?.ruta === 'string' ? config.codex.ruta : '',
+                    modelo: typeof config.codex?.modelo === 'string' ? config.codex.modelo : '',
+                    modelos: codexCatalogo.map((m) => m.id),
+                    catalogoModelos: codexCatalogo,
                 },
             },
             textos: T.ui,
@@ -767,13 +786,14 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         const cfgActual = leerConfig(entorno);
         const eleccion = motor.elegirMotor(cfgActual, estados);
         const activo = eleccion && !eleccion.error ? eleccion.motor : '';
-        const firmaModelos = activo === 'agy' || activo === 't3'
+        const firmaDefecto = activo === 't3'
+            ? `${cfgActual?.t3?.proveedor || ''}/${cfgActual?.t3?.modelo || ''}`
+            : (cfgActual?.[activo]?.modelo || '');
+        const firmaModelos = MOTORES.includes(activo)
             ? [
                 ...(Array.isArray(estados[activo]?.catalogoModelos) ? estados[activo].catalogoModelos.slice(0, 30).map((m) => m.id) : []),
                 '|',
-                activo === 'agy'
-                    ? (cfgActual?.agy?.modelo || '')
-                    : `${cfgActual?.t3?.proveedor || ''}/${cfgActual?.t3?.modelo || ''}`,
+                firmaDefecto,
                 '|',
                 activo === 't3' && Array.isArray(estados.t3?.suscripciones)
                     ? estados.t3.suscripciones.map((s) => s.id).join(',')
@@ -1555,8 +1575,8 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             await guardarConfigParcial(datos, (actual) => {
                 const agy = fusionarSeccionConfig(actual.agy, payload.agy, ['ruta', 'modelo']);
                 const t3 = fusionarSeccionConfig(actual.t3, payload.t3, ['ruta', 'baseDir', 'proyecto', 'proveedor', 'modelo']);
-                const claude = fusionarSeccionConfig(actual.claude, payload.claude, ['ruta']);
-                const codex = fusionarSeccionConfig(actual.codex, payload.codex, ['ruta']);
+                const claude = fusionarSeccionConfig(actual.claude, payload.claude, ['ruta', 'modelo']);
+                const codex = fusionarSeccionConfig(actual.codex, payload.codex, ['ruta', 'modelo']);
                 const siguiente = { ...actual };
                 if (Object.keys(agy).length > 0)
                     siguiente.agy = agy;

@@ -44,8 +44,8 @@ test('lanzarBandeja reenvía acciones de la ventana de ajustes y descarta accion
     accion: 'guardar_config_motores',
     agy: { ruta: 'C:\\agy.exe', modelo: 'fast' },
     t3: { ruta: '', baseDir: '~/.t3', proyecto: '', proveedor: '', modelo: '' },
-    claude: { ruta: '' },
-    codex: { ruta: '' },
+    claude: { ruta: '', modelo: 'claude-sonnet-5-5' },
+    codex: { ruta: '', modelo: 'gpt-6.2-sol' },
   };
 
   hijo.stdout.write([

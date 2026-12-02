@@ -2632,17 +2632,24 @@ test('guardar_config_motores guarda rutas/modelos de los 4 motores preservando s
   f.alMenu('guardar_config_motores', {
     agy: { ruta: 'C:\\tools\\agy.exe', modelo: 'gemini-3-pro' },
     t3: { ruta: '', baseDir: '~/.t3', proyecto: 'C:\\proj', proveedor: 'openai', modelo: 'gpt-5' },
-    claude: { ruta: 'C:\\tools\\claude.exe' },
-    codex: { ruta: 'C:\\tools\\codex.cmd' },
+    claude: { ruta: 'C:\\tools\\claude.exe', modelo: 'claude-opus-5-5' },
+    codex: { ruta: 'C:\\tools\\codex.cmd', modelo: 'gpt-6.2-sol' },
   });
   await hasta(() => llamadas.length >= antes + 4);
   const cfg = configLeida();
   assert.deepEqual(cfg.agy, { ruta: 'C:\\tools\\agy.exe', modelo: 'gemini-3-pro' });
   assert.deepEqual(cfg.t3, { baseDir: '~/.t3', proyecto: 'C:\\proj', proveedor: 'openai', modelo: 'gpt-5' });
-  assert.deepEqual(cfg.claude, { ruta: 'C:\\tools\\claude.exe' });
-  assert.deepEqual(cfg.codex, { rapido: 'o4-mini', ruta: 'C:\\tools\\codex.cmd' });
-  assert.equal(f.uis.at(-1).banner.tipo, 'ok');
-  assert.equal(f.uis.at(-1).motorActivo, 'agy');
+  assert.deepEqual(cfg.claude, { ruta: 'C:\\tools\\claude.exe', modelo: 'claude-opus-5-5' });
+  assert.deepEqual(cfg.codex, { rapido: 'o4-mini', ruta: 'C:\\tools\\codex.cmd', modelo: 'gpt-6.2-sol' });
+  const ultimoUi = f.uis.at(-1);
+  assert.equal(ultimoUi.banner.tipo, 'ok');
+  assert.equal(ultimoUi.motorActivo, 'agy');
+  assert.equal(ultimoUi.juego.texto, 'Juego: cerrado');
+  assert.equal(ultimoUi.motores.claude.modelo, 'claude-opus-5-5');
+  assert.ok(Array.isArray(ultimoUi.motores.claude.catalogoModelos) && ultimoUi.motores.claude.catalogoModelos.length > 0);
+  assert.equal(ultimoUi.motores.codex.modelo, 'gpt-6.2-sol');
+  assert.ok(Array.isArray(ultimoUi.motores.codex.catalogoModelos) && ultimoUi.motores.codex.catalogoModelos.length > 0);
+  assert.doesNotMatch(ultimoUi.motores.agy.motivo, /\)\)/);
 });
 
 test('vincular_t3 guarda config.t3, invoca vincularT3, enseña banner bilingüe y recomprueba', async () => {
@@ -2742,6 +2749,37 @@ test('elegir_motor a t3 recomprueba, expone suscripciones/modelos en UI y los pu
   await app.nucleo.inactivo();
   assert.match(buzon(1), /modelosMotor\s*=\s*"t3"/);
   assert.match(buzon(1), /antigravity\/gemini-4-neon/);
+});
+
+test('guardar_config_motores con claude y codex republica modelos y modeloDefectoNombre en buzon.lua', async () => {
+  const f = bandejaFalsa();
+  const catClaude = [
+    { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+    { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+  ];
+  const comprobar = {
+    agy: async () => NO,
+    t3: async () => NO,
+    claude: async () => ({
+      estado: 'ok',
+      version: '2.1.311',
+      catalogoModelos: catClaude,
+      modelos: catClaude.map((m) => m.id),
+    }),
+    codex: async () => NO,
+  };
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar });
+  await app.listo;
+  await app.nucleo.inactivo();
+  assert.match(buzon(1), /modelosMotor\s*=\s*"claude"/);
+  assert.match(buzon(1), /claude-opus-5-5/);
+
+  f.alMenu('guardar_config_motores', {
+    claude: { ruta: '', modelo: 'claude-sonnet-5-5' },
+  });
+  await hasta(() => f.uis.at(-1).motores.claude.modelo === 'claude-sonnet-5-5');
+  await app.nucleo.inactivo();
+  assert.match(buzon(1), /modeloDefectoNombre\s*=\s*"Claude Sonnet 5\.5"/);
 });
 
 test('regresión: las rutas personalizadas config.<motor>.ruta llegan a nucleo -> motor.preguntar y se invalidan al cambiarlas', async () => {
