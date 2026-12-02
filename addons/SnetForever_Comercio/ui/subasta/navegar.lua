@@ -113,6 +113,20 @@ local SHOPPING_ORIGIN = "group-shopping"
 local SHOPPING_ROW_HEIGHT = 40
 local SHOPPING_PAGE_SIZE = 8
 local paintShopping, paintShoppingButton, closeShopping
+local Avanzada = {
+  visible = false,
+  clase = -1,
+  calidad = 0,
+  utilizable = false,
+  exacta = false,
+  CLASES = {-1, 0, 1, 2, 3, 4, 7, 9, 12, 15},
+  RAREZAS = {0, 1, 2, 3, 4},
+  DEF_MIN_REQ = 0,
+  DEF_MAX_REQ = 60,
+  DEF_MIN_ILVL = 0,
+  DEF_MAX_ILVL = 350,
+  ICONO_DEF = "Interface\\Icons\\INV_Misc_QuestionMark",
+}
 
 ---------------------------------------------------------------------------------------------------
 -- Ayudas
@@ -284,6 +298,7 @@ function SubastaNavegar.buscar(texto)
     return false
   end
   if shoppingVisible then closeShopping() end
+  if Avanzada.visible then Avanzada.cerrar() end
   local ok, lanzada = SNF.Comercio.ejecutar("navegar", B.buscar, texto)
   if not (ok and lanzada) then
     return false
@@ -370,6 +385,8 @@ closeShopping = function()
   selectedRecommendation, shoppingMessage = nil, nil
   stopShoppingScan()
   cancelShoppingPurchase()
+  local ui = rawget(SNF, "UIComercio")
+  if ui and ui.esconderTooltipObjeto then ui.esconderTooltipObjeto(nil, true) end
   marcos.shopping:Hide()
   marcos.browse:Show()
   paintShoppingButton()
@@ -402,6 +419,7 @@ local function onScan()
   shoppingVisible, shoppingStartFailed = true, false
   marcos.campo:ClearFocus()
   marcos.campoGrupos:ClearFocus()
+  if Avanzada.visible then Avanzada.cerrar(true) end
   marcos.browse:Hide()
   marcos.shopping:Show()
   marcos.shopping.page = 1
@@ -460,20 +478,47 @@ end
 
 local function shoppingRow(panel, index)
   local content = panel.list.contenido
-  local row = botonBase(content, function(self) prepareShoppingPurchase(self.recommendationId) end)
+  local row = botonBase(content, function(self)
+    local ui = rawget(SNF, "UIComercio")
+    if self.item and ui and ui.clicModificado and ui.clicModificado(nil, self.item) then
+      return
+    end
+    prepareShoppingPurchase(self.recommendationId)
+  end)
   row:SetHeight(SHOPPING_ROW_HEIGHT)
   row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(index - 1) * SHOPPING_ROW_HEIGHT)
   row:SetWidth(math.max(1, content:GetWidth() - 6))
   local background = plana(row, "BACKGROUND", 0)
   background:SetAllPoints(row)
   row.background = background
-  row.title = shoppingLine(row, "texto", 7, -4, 213)
+  local icon = row:CreateTexture(nil, "ARTWORK")
+  icon:SetSize(20, 20)
+  icon:SetPoint("LEFT", row, "LEFT", 7, 0)
+  row.icon = icon
+  row.title = shoppingLine(row, "texto", 32, -4, 213)
   row.prices = Tema.letra(row:CreateFontString(nil, "OVERLAY"), "texto")
   row.prices:SetPoint("TOPRIGHT", row, "TOPRIGHT", -7, -4)
   row.prices:SetWidth(198)
   row.prices:SetJustifyH("RIGHT")
   row.prices:SetWordWrap(false)
-  row.detail = shoppingLine(row, "texto", 7, -21, 7)
+  row.detail = shoppingLine(row, "texto", 32, -21, 56)
+  row.pct = Tema.letra(row:CreateFontString(nil, "OVERLAY"), "texto")
+  row.pct:SetPoint("TOPRIGHT", row, "TOPRIGHT", -7, -21)
+  row.pct:SetWidth(46)
+  row.pct:SetJustifyH("RIGHT")
+  row.pct:SetWordWrap(false)
+  row:SetScript("OnEnter", proteger(function(self)
+    local ui = rawget(SNF, "UIComercio")
+    if self.item and ui and ui.tooltipObjeto then
+      ui.tooltipObjeto(self, {item = self.item})
+    end
+  end))
+  row:SetScript("OnLeave", proteger(function(self)
+    local ui = rawget(SNF, "UIComercio")
+    if ui and ui.esconderTooltipObjeto then
+      ui.esconderTooltipObjeto(self)
+    end
+  end))
   panel.rows[index] = row
   return row
 end
@@ -536,15 +581,18 @@ paintShopping = function()
   panel.pageText:SetText(L.t("SUBASTA_SHOP_PAGE", panel.page, pages))
   local rows = SNF.GroupShopping.page((panel.page - 1) * SHOPPING_PAGE_SIZE, SHOPPING_PAGE_SIZE)
   local selectedRow
+  local ui = rawget(SNF, "UIComercio")
   for index, offer in ipairs(rows) do
     local row = panel.rows[index] or shoppingRow(panel, index)
     row.recommendationId = offer.id
+    row.item = offer.item
     if offer.id == selectedRecommendation then selectedRow = offer end
     local name = tostring(offer.name or offer.item):gsub("|", "")
     local route = tostring(offer.route or ""):gsub(SEP, " › "):gsub("|", "")
     local operation = tostring(offer.operation or ""):gsub("|", "")
     local price, cap = Tema.dinero(offer.price), Tema.dinero(offer.threshold)
     pintar(row.background, offer.id == selectedRecommendation and "elegida" or "hundido")
+    row.icon:SetTexture(offer.icono or Avanzada.ICONO_DEF)
     row.title:SetText(offer.overLimit and L.t("SUBASTA_SHOP_ROW_LISTED", name, offer.available)
       or L.t("SUBASTA_SHOP_ROW", name, offer.quantity))
     -- Prudent cap: say when the house value or the regional price lowered the operation's limit.
@@ -553,9 +601,24 @@ paintShopping = function()
       or offer.clip == "mercado" and "SUBASTA_SHOP_PRICES_CLIP_MERCADO" or "SUBASTA_SHOP_PRICES"
     row.prices:SetText(L.t(pricesKey, price, cap))
     row.detail:SetText(L.t(offer.overLimit and "SUBASTA_SHOP_ROW_OVER" or "SUBASTA_SHOP_ROW_DETAIL", route, operation))
-    colorTexto(row.title, offer.overLimit and "apagado" or "texto")
+    if offer.overLimit then
+      colorTexto(row.title, "apagado")
+    else
+      local qColor = ui and ui.colorCalidad and offer.calidad ~= nil and ui.colorCalidad(offer.calidad)
+      if qColor then
+        row.title:SetTextColor(qColor[1], qColor[2], qColor[3], qColor[4] or 1)
+      else
+        colorTexto(row.title, "texto")
+      end
+    end
     colorTexto(row.prices, offer.overLimit and "apagado" or "texto")
     colorTexto(row.detail, "textoPestana")
+    if type(offer.pct) == "number" and ui and ui.textoPct and ui.tokenPct then
+      row.pct:SetText(ui.textoPct(offer.pct))
+      colorTexto(row.pct, ui.tokenPct(offer.pct))
+    else
+      row.pct:SetText("")
+    end
     row:Show()
   end
   for index = #rows + 1, #panel.rows do panel.rows[index]:Hide() end
@@ -735,6 +798,270 @@ pintarLista = function()
 end
 
 ---------------------------------------------------------------------------------------------------
+-- Búsqueda avanzada de objetos (panel en línea, como TSM ah-02)
+---------------------------------------------------------------------------------------------------
+
+function Avanzada.opcionesClase()
+  local lista = {}
+  for _, id in ipairs(Avanzada.CLASES) do
+    local clave = id < 0 and "SUBASTA_ADV_CLASS_ALL" or ("SUBASTA_ADV_CLASS_" .. id)
+    lista[#lista + 1] = {id, L.t(clave)}
+  end
+  return lista
+end
+
+function Avanzada.opcionesRareza()
+  local lista = {}
+  for _, id in ipairs(Avanzada.RAREZAS) do
+    local clave = id == 0 and "SUBASTA_ADV_RARITY_ALL" or ("SUBASTA_ADV_RARITY_" .. id)
+    lista[#lista + 1] = {id, L.t(clave)}
+  end
+  return lista
+end
+
+function Avanzada.soltarFoco()
+  local adv = marcos.advanced
+  if not adv then return end
+  adv.keyword:ClearFocus()
+  adv.minReq:ClearFocus()
+  adv.maxReq:ClearFocus()
+  adv.minIlvl:ClearFocus()
+  adv.maxIlvl:ClearFocus()
+end
+
+function Avanzada.leerNumero(campo)
+  local n = tonumber(recortar(campo:GetText()))
+  return n and n > 0 and math.floor(n) or nil
+end
+
+function Avanzada.restablecer()
+  local adv = marcos.advanced
+  if not adv then return end
+  Avanzada.clase = -1
+  Avanzada.calidad = 0
+  Avanzada.utilizable = false
+  Avanzada.exacta = false
+  adv.keyword:SetText("")
+  adv.minReq:SetText(tostring(Avanzada.DEF_MIN_REQ))
+  adv.maxReq:SetText(tostring(Avanzada.DEF_MAX_REQ))
+  adv.minIlvl:SetText(tostring(Avanzada.DEF_MIN_ILVL))
+  adv.maxIlvl:SetText(tostring(Avanzada.DEF_MAX_ILVL))
+  adv.classDrop:refrescar()
+  adv.rarityDrop:refrescar()
+  adv.usable:refrescar()
+  adv.exact:refrescar()
+end
+
+function Avanzada.cerrar(sinMostrarBrowse)
+  local adv = marcos.advanced
+  if not (Avanzada.visible and adv) then return end
+  Avanzada.visible = false
+  Avanzada.soltarFoco()
+  adv.classDrop:cerrar()
+  adv.rarityDrop:cerrar()
+  adv:Hide()
+  if not sinMostrarBrowse then
+    marcos.browse:Show()
+  end
+end
+
+function Avanzada.ejecutar()
+  local adv = marcos.advanced
+  local B = rawget(SNF, "Busqueda")
+  if not (adv and B and B.buscarAvanzada) then return false end
+  Avanzada.soltarFoco()
+  local kw = recortar(adv.keyword:GetText())
+  local params = {
+    texto = kw,
+    clase = Avanzada.clase >= 0 and Avanzada.clase or nil,
+    minReq = Avanzada.leerNumero(adv.minReq),
+    maxReq = Avanzada.leerNumero(adv.maxReq),
+    minIlvl = Avanzada.leerNumero(adv.minIlvl),
+    maxIlvl = Avanzada.leerNumero(adv.maxIlvl),
+    calidad = Avanzada.calidad > 0 and Avanzada.calidad or nil,
+    utilizable = Avanzada.utilizable,
+    exacta = Avanzada.exacta,
+  }
+  local ok, lanzada = SNF.Comercio.ejecutar("navegar", B.buscarAvanzada, params)
+  if not (ok and lanzada) then return false end
+  if marcos.campo then marcos.campo:SetText(kw) end
+  sinTooltip()
+  Ventana.elegir("resultados")
+  return true
+end
+
+function Avanzada.colocar(col)
+  local adv = marcos.advanced
+  if not adv then return end
+  local backW = math.max(1, math.ceil(adv.back.texto:GetUnboundedStringWidth()) + 4)
+  adv.back:SetWidth(backW)
+  adv.keyword:SetWidth(math.max(80, col - backW - HUECO))
+  local gapCol = 12
+  local colW = math.floor((col - gapCol) / 2)
+  local rightW = col - gapCol - colW
+  adv.classDrop:SetWidth(colW)
+  adv.rarityDrop:SetWidth(rightW)
+  local numW1 = math.max(36, math.floor((colW - 18) / 2))
+  adv.minReq:SetWidth(numW1)
+  adv.maxReq:SetWidth(math.max(36, colW - 18 - numW1))
+  local numW2 = math.max(36, math.floor((rightW - 18) / 2))
+  adv.minIlvl:SetWidth(numW2)
+  adv.maxIlvl:SetWidth(math.max(36, rightW - 18 - numW2))
+  local mitad = math.floor((col - HUECO) / 2)
+  adv.run:SetWidth(mitad)
+  adv.reset:SetWidth(col - HUECO - mitad)
+end
+
+function Avanzada.abrir()
+  local adv = marcos.advanced
+  if not adv then return end
+  if shoppingVisible then closeShopping() end
+  marcos.campo:ClearFocus()
+  marcos.campoGrupos:ClearFocus()
+  sinTooltip()
+  local term = recortar(marcos.campo:GetText())
+  term = term:gsub("^advanced:%d+:%d+:%s*", ""):gsub("^vendor:%s*", ""):gsub("^disenchant:%s*", "")
+  adv.keyword:SetText(term)
+  Avanzada.visible = true
+  marcos.browse:Hide()
+  adv:Show()
+  local p = marcos.pagina
+  if p then
+    Avanzada.colocar(math.max(2 * HUECO + ANCHO_BUSCAR, (p:GetWidth() or 0) - COLUMNA_X - MARGEN_DER))
+  end
+end
+
+function Avanzada.campoNumero(parent, defecto)
+  local f = Piezas.campo(parent, {ancho = 80, alto = ALTO_CAMPO})
+  Tema.letra(f, "texto", TAMANO_LETRA_CAMPO)
+  pcall(function() f:SetNumeric(true) end)
+  f:SetText(tostring(defecto))
+  f:SetScript("OnEnterPressed", proteger(function(self)
+    self:ClearFocus()
+    Avanzada.ejecutar()
+  end))
+  sinTecladoEnCombate(f)
+  return f
+end
+
+function Avanzada.crear(pagina)
+  local adv = CreateFrame("Frame", nil, pagina)
+  adv:SetPoint("TOPLEFT", pagina, "TOPLEFT", COLUMNA_X, 0)
+  adv:SetPoint("BOTTOMRIGHT", pagina, "BOTTOMRIGHT", -MARGEN_DER, PANEL_ABAJO)
+
+  local back = botonBase(adv, function() Avanzada.cerrar() end)
+  back:SetHeight(ALTO_CAMPO)
+  back:SetPoint("TOPLEFT", adv, "TOPLEFT", 0, -ARRIBA_CAMPO)
+  back.texto = Tema.letra(back:CreateFontString(nil, "OVERLAY"), "texto", TAMANO_LETRA_CAMPO)
+  back.texto:SetPoint("LEFT", back, "LEFT", 0, 0)
+  back.texto:SetWordWrap(false)
+  back.texto:SetText(L.t("SUBASTA_ADV_BACK"))
+  colorTexto(back.texto, "acento")
+  adv.back = back
+
+  local keyword = Piezas.campo(adv, {ancho = 300, alto = ALTO_CAMPO, lupa = true, placeholder = L.t("SUBASTA_ADV_KEYWORD")})
+  Tema.letra(keyword, "texto", TAMANO_LETRA_CAMPO)
+  Tema.letra(keyword.marcador, "texto", TAMANO_LETRA_CAMPO)
+  keyword:SetPoint("TOPLEFT", back, "TOPRIGHT", HUECO, 0)
+  keyword:SetScript("OnEnterPressed", proteger(function(self)
+    self:ClearFocus()
+    Avanzada.ejecutar()
+  end))
+  sinTecladoEnCombate(keyword)
+  adv.keyword = keyword
+
+  adv.classDrop = Piezas.desplegable(adv, {
+    ancho = 200,
+    opciones = Avanzada.opcionesClase(),
+    get = function() return Avanzada.clase end,
+    set = function(v) Avanzada.clase = v end,
+  })
+  adv.classDrop:SetPoint("TOPLEFT", adv, "TOPLEFT", 0, -70)
+  adv.classLabel = Piezas.etiqueta(adv, L.t("SUBASTA_ADV_CLASS"))
+  adv.classLabel:anclarSobre(adv.classDrop)
+
+  adv.rarityDrop = Piezas.desplegable(adv, {
+    ancho = 200,
+    opciones = Avanzada.opcionesRareza(),
+    get = function() return Avanzada.calidad end,
+    set = function(v) Avanzada.calidad = v end,
+  })
+  adv.rarityDrop:SetPoint("TOPRIGHT", adv, "TOPRIGHT", 0, -70)
+  adv.rarityLabel = Piezas.etiqueta(adv, L.t("SUBASTA_ADV_RARITY"))
+  adv.rarityLabel:anclarSobre(adv.rarityDrop)
+
+  adv.minReq = Avanzada.campoNumero(adv, Avanzada.DEF_MIN_REQ)
+  adv.minReq:SetPoint("TOPLEFT", adv, "TOPLEFT", 0, -130)
+  adv.reqLabel = Piezas.etiqueta(adv, L.t("SUBASTA_ADV_REQ_LEVEL"))
+  adv.reqLabel:anclarSobre(adv.minReq)
+  adv.reqSep = Tema.letra(adv:CreateFontString(nil, "OVERLAY"), "texto", TAMANO_LETRA_CAMPO)
+  adv.reqSep:SetText("–")
+  colorTexto(adv.reqSep, "apagado")
+  adv.reqSep:SetPoint("LEFT", adv.minReq, "RIGHT", 6, 0)
+  adv.maxReq = Avanzada.campoNumero(adv, Avanzada.DEF_MAX_REQ)
+  adv.maxReq:SetPoint("LEFT", adv.minReq, "RIGHT", 18, 0)
+
+  adv.minIlvl = Avanzada.campoNumero(adv, Avanzada.DEF_MIN_ILVL)
+  adv.minIlvl:SetPoint("TOPLEFT", adv.rarityDrop, "TOPLEFT", 0, -60)
+  adv.ilvlLabel = Piezas.etiqueta(adv, L.t("SUBASTA_ADV_ITEM_LEVEL"))
+  adv.ilvlLabel:anclarSobre(adv.minIlvl)
+  adv.ilvlSep = Tema.letra(adv:CreateFontString(nil, "OVERLAY"), "texto", TAMANO_LETRA_CAMPO)
+  adv.ilvlSep:SetText("–")
+  colorTexto(adv.ilvlSep, "apagado")
+  adv.ilvlSep:SetPoint("LEFT", adv.minIlvl, "RIGHT", 6, 0)
+  adv.maxIlvl = Avanzada.campoNumero(adv, Avanzada.DEF_MAX_ILVL)
+  adv.maxIlvl:SetPoint("LEFT", adv.minIlvl, "RIGHT", 18, 0)
+
+  adv.usable = Piezas.casilla(adv, L.t("SUBASTA_ADV_USABLE"),
+    function() return Avanzada.utilizable end,
+    function(v) Avanzada.utilizable = v and true or false end)
+  adv.usable:SetPoint("TOPLEFT", adv, "TOPLEFT", 0, -176)
+
+  adv.exact = Piezas.casilla(adv, L.t("SUBASTA_ADV_EXACT"),
+    function() return Avanzada.exacta end,
+    function(v) Avanzada.exacta = v and true or false end)
+  adv.exact:SetPoint("TOPLEFT", adv.rarityDrop, "TOPLEFT", 0, -106)
+
+  adv.run = Piezas.boton(adv, L.t("SUBASTA_ADV_RUN"), function() Avanzada.ejecutar() end,
+    {alto = ALTO_BOTON, ancho = 200})
+  Tema.letra(adv.run.texto, "boton", TAMANO_LETRA_BOTON)
+  adv.run:SetPoint("BOTTOMLEFT", adv, "BOTTOMLEFT", 0, RELLENO_ARBOL)
+
+  adv.reset = Piezas.boton(adv, L.t("SUBASTA_ADV_RESET"), function() Avanzada.restablecer() end,
+    {borde = true, alto = ALTO_BOTON, ancho = 200})
+  Tema.letra(adv.reset.texto, "boton", TAMANO_LETRA_BOTON)
+  adv.reset:SetPoint("BOTTOMRIGHT", adv, "BOTTOMRIGHT", 0, RELLENO_ARBOL)
+
+  adv:Hide()
+  marcos.advanced = adv
+end
+
+function Avanzada.idioma()
+  local adv = marcos.advanced
+  if not adv then return end
+  adv.back.texto:SetText(L.t("SUBASTA_ADV_BACK"))
+  adv.keyword.marcador:SetText(L.t("SUBASTA_ADV_KEYWORD"))
+  adv.classLabel:ponerTexto(L.t("SUBASTA_ADV_CLASS"))
+  adv.rarityLabel:ponerTexto(L.t("SUBASTA_ADV_RARITY"))
+  adv.classDrop.snfOpciones.opciones = Avanzada.opcionesClase()
+  adv.classDrop:refrescar()
+  adv.rarityDrop.snfOpciones.opciones = Avanzada.opcionesRareza()
+  adv.rarityDrop:refrescar()
+  adv.reqLabel:ponerTexto(L.t("SUBASTA_ADV_REQ_LEVEL"))
+  adv.ilvlLabel:ponerTexto(L.t("SUBASTA_ADV_ITEM_LEVEL"))
+  adv.usable.texto:SetText(L.t("SUBASTA_ADV_USABLE"))
+  adv.usable:SetWidth(19 + math.ceil(adv.usable.texto:GetStringWidth()))
+  adv.exact.texto:SetText(L.t("SUBASTA_ADV_EXACT"))
+  adv.exact:SetWidth(19 + math.ceil(adv.exact.texto:GetStringWidth()))
+  adv.run:ponerTexto(L.t("SUBASTA_ADV_RUN"))
+  adv.reset:ponerTexto(L.t("SUBASTA_ADV_RESET"))
+  local p = marcos.pagina
+  if p then
+    Avanzada.colocar(math.max(2 * HUECO + ANCHO_BUSCAR, (p:GetWidth() or 0) - COLUMNA_X - MARGEN_DER))
+  end
+end
+
+---------------------------------------------------------------------------------------------------
 -- Crear
 ---------------------------------------------------------------------------------------------------
 
@@ -762,6 +1089,7 @@ local function colocar()
   for _, row in ipairs(marcos.shopping.rows) do
     row:SetWidth(shoppingContent:GetWidth() - 6)
   end
+  Avanzada.colocar(col)
   pintarLista()
 end
 
@@ -856,15 +1184,12 @@ local function crearDerecha(pagina)
   for _, d in ipairs(BOTONES) do
     local action
     if d.nombre == "ofertas" then action = abrirOfertas
+    elseif d.nombre == "avanzada" then action = Avanzada.abrir
     else
-      local prefix = ({vendedores = "vendor:", desencantar = "disenchant:", avanzada = "advanced:0:0:"})[d.nombre]
+      local prefix = ({vendedores = "vendor:", desencantar = "disenchant:"})[d.nombre]
       action = function()
         local term = recortar(campo:GetText())
-        if prefix ~= "advanced:0:0:" then
-          term = prefix .. term:gsub("^advanced:%d+:%d+:", ""):gsub("^vendor:", ""):gsub("^disenchant:", "")
-        elseif not term:match("^advanced:") then
-          term = prefix .. term:gsub("^vendor:", ""):gsub("^disenchant:", "")
-        end
+        term = prefix .. term:gsub("^advanced:%d+:%d+:", ""):gsub("^vendor:", ""):gsub("^disenchant:", "")
         campo:SetText(term)
         if not SubastaNavegar.buscar(term) then campo:SetFocus() end
       end
@@ -884,8 +1209,10 @@ local function crearDerecha(pagina)
         end
       end)
     else
-      local help = ({avanzada = "TRADE_ADVANCED_HELP", vendedores = "TRADE_VENDOR_HELP", desencantar = "TRADE_DISENCHANT_HELP"})[d.nombre]
-      conTooltip(b, function() return L.t(help) end)
+      local help = ({vendedores = "TRADE_VENDOR_HELP", desencantar = "TRADE_DISENCHANT_HELP"})[d.nombre]
+      if help then
+        conTooltip(b, function() return L.t(help) end)
+      end
     end
     marcos[d.nombre] = b
   end
@@ -921,6 +1248,7 @@ local function crear(pagina)
   marcos.browse = browse
   crearDerecha(browse)
   createShoppingPane(pagina)
+  Avanzada.crear(pagina)
   -- La ventana cambia de tamaño (el asa): la columna de la derecha se reparte otra vez.
   local previo = pagina:GetScript("OnSizeChanged")
   pagina:SetScript("OnSizeChanged", proteger(function(self, ...)
@@ -934,6 +1262,7 @@ local function crear(pagina)
     if event == "PLAYER_REGEN_DISABLED" then
       marcos.campo:ClearFocus()
       marcos.campoGrupos:ClearFocus()
+      Avanzada.soltarFoco()
     end
     paintShopping()
   end))
@@ -961,11 +1290,13 @@ local function ocultar()
   end
   visible = false
   closeShopping()
+  Avanzada.cerrar()
   p:UnregisterEvent("PLAYER_REGEN_DISABLED")
   p:UnregisterEvent("PLAYER_REGEN_ENABLED")
   sinTooltip()
   marcos.campo:ClearFocus()
   marcos.campoGrupos:ClearFocus()
+  Avanzada.soltarFoco()
   for _, f in ipairs(marcos.filas) do
     f.sobre = false
   end
@@ -983,6 +1314,7 @@ local function idioma()
   marcos.arbol:refrescar() -- el texto de Grupo Base
   pintarLista()
   paintShopping()
+  Avanzada.idioma()
 end
 
 Ventana.registrar("navegar", {crear = crear, mostrar = mostrar, ocultar = ocultar, idioma = idioma})

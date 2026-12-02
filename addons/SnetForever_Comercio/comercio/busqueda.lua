@@ -191,6 +191,7 @@ local resumenes = {} -- B3r: [k] = {subastas, minimo, disponible, completa, hora
 -- {precio, cantidad, subastas, hora, origen = "lista"}: la última lista entera de cada objeto. Vivo.version sube con cada
 -- lista que se apunta y vuelve a 0 al cerrar la subasta (Busqueda.versionVivo).
 local Vivo = {lista = {}, version = 0}
+local Avanzada = {}
 local subPendiente = false -- sub espera a salir
 local enVuelo = nil -- {accion = "navegar"|"mas"|"sub"|"leer", id, vieja?, sub?, lee?}: lo nuestro que aún no ha respondido
 local envios = 0
@@ -841,7 +842,7 @@ local function enviar(accion)
   local ok, err = pcall(comoPropia, function()
     if accion == "navegar" then
       -- filters e itemClassFilters, aunque vacíos: sin ellos WoW Forever devuelve la búsqueda sin ninguna fila (14-nov).
-      C_AuctionHouse.SendBrowseQuery({searchString = consulta, sorts = {}, filters = {}, itemClassFilters = {}})
+      C_AuctionHouse.SendBrowseQuery(Avanzada.consulta(consulta, browseFilter))
     elseif accion == "mas" then
       C_AuctionHouse.RequestMoreBrowseResults()
     else
@@ -1188,6 +1189,132 @@ local function olvidar()
   end
 end
 
+function Avanzada.entero(v, minimo)
+  local n = tonumber(v)
+  if not n or n ~= n or n == math.huge or n == -math.huge then
+    return nil
+  end
+  n = math.floor(n)
+  if n < (minimo or 0) then
+    return nil
+  end
+  return n
+end
+
+function Avanzada.claseDe(item, info)
+  if type(info) == "table" and type(info.claseID) == "number" then
+    return info.claseID
+  end
+  local espacio = rawget(_G, "C_Item")
+  local f = type(espacio) == "table" and rawget(espacio, "GetItemInfo") or rawget(_G, "GetItemInfo")
+  if type(f) == "function" then
+    local ok, c = pcall(function() return select(12, f(item)) end)
+    if ok and type(c) == "number" then
+      return c
+    end
+  end
+  return nil
+end
+
+function Avanzada.consulta(consulta, bf)
+  local q = {searchString = consulta or "", sorts = {}, filters = {}, itemClassFilters = {}}
+  if not (bf and bf.avanzada) then
+    return q
+  end
+  if bf.minReq and bf.minReq > 0 then
+    q.minLevel = bf.minReq
+  end
+  if bf.maxReq and bf.maxReq > 0 then
+    q.maxLevel = bf.maxReq
+  end
+  local E = rawget(_G, "Enum")
+  local F = type(E) == "table" and rawget(E, "AuctionHouseFilter")
+  if type(F) == "table" then
+    if bf.utilizable and F.UsableOnly ~= nil then
+      q.filters[#q.filters + 1] = F.UsableOnly
+    end
+    if bf.exacta and F.ExactMatch ~= nil then
+      q.filters[#q.filters + 1] = F.ExactMatch
+    end
+  end
+  if type(bf.clase) == "number" then
+    q.itemClassFilters = {{classID = bf.clase}}
+  end
+  return q
+end
+
+function Avanzada.pasa(f, bf)
+  if bf.minIlvl and bf.minIlvl > 0 and (not f.nivel or f.nivel < bf.minIlvl) then
+    return false
+  end
+  if bf.maxIlvl and bf.maxIlvl > 0 and f.nivel and f.nivel > bf.maxIlvl then
+    return false
+  end
+  if bf.calidad and bf.calidad > 0 and (not f.calidad or f.calidad < bf.calidad) then
+    return false
+  end
+  if bf.exacta and bf.texto and bf.texto ~= "" and (not f.nombre or not igual(f.nombre, bf.texto)) then
+    return false
+  end
+  if (bf.minReq and bf.minReq > 0) or (bf.maxReq and bf.maxReq > 0) or type(bf.clase) == "number" then
+    local info = SNF.API and SNF.API.infoObjeto and SNF.API.infoObjeto(f.item) or nil
+    if bf.minReq and bf.minReq > 0 and (not info or (info.req or 0) < bf.minReq) then
+      return false
+    end
+    if bf.maxReq and bf.maxReq > 0 and info and (info.req or 0) > bf.maxReq then
+      return false
+    end
+    if type(bf.clase) == "number" and Avanzada.claseDe(f.item, info) ~= bf.clase then
+      return false
+    end
+  end
+  return true
+end
+
+function Busqueda.buscarAvanzada(params)
+  if type(params) ~= "table" or not SNF.Comercio.activo() or not SNF.Comercio.ventanaVisible() then
+    return false
+  end
+  local limpio = ""
+  if params.texto ~= nil then
+    if type(params.texto) ~= "string" then
+      return false
+    end
+    limpio = string.match(params.texto, "^%s*(.-)%s*$")
+    if letras(limpio) > Busqueda.MAX_LETRAS then
+      return false
+    end
+  end
+  olvidar()
+  texto = limpio
+  browseFilter = {
+    avanzada = true,
+    texto = limpio,
+    clase = type(params.clase) == "number" and Avanzada.entero(params.clase, 0) or nil,
+    minReq = Avanzada.entero(params.minReq, 1),
+    maxReq = Avanzada.entero(params.maxReq, 1),
+    minIlvl = Avanzada.entero(params.minIlvl, 1),
+    maxIlvl = Avanzada.entero(params.maxIlvl, 1),
+    calidad = Avanzada.entero(params.calidad, 1),
+    utilizable = params.utilizable == true,
+    exacta = params.exacta == true,
+  }
+  pendiente = "navegar"
+  if limpio ~= "" then
+    local g = guardadas()
+    if g then
+      ponerArriba(g.recientes, limpio, Busqueda.MAX_RECIENTES)
+      copias.recientes = nil
+    end
+  end
+  escuchar(true)
+  enganchar()
+  estado, motivo = "esperando", nil
+  intentar()
+  avisar()
+  return true
+end
+
 function Busqueda.buscar(t)
   local limpio = recortar(t)
   if not limpio or not SNF.Comercio.activo() or not SNF.Comercio.ventanaVisible() then
@@ -1246,7 +1373,9 @@ function Busqueda.resultados()
     local r = resumenes[claveDe(f.clave)]
     local include = true
     if browseFilter then
-      if browseFilter.disenchant then
+      if browseFilter.avanzada then
+        include = Avanzada.pasa(f, browseFilter)
+      elseif browseFilter.disenchant then
         local estimate = SNF.DisenchantSamples.estimate(f.item)
         include = estimate and f.precioMin and f.precioMin < estimate
       elseif browseFilter.vendor then

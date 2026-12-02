@@ -1249,3 +1249,51 @@ test('disenchant search requires a recorded batch and known prices for every out
   assert.deepEqual(resultados(m), []);
   sinErrores(m);
 });
+
+test('buscarAvanzada sends server query filters and filters results client-side with keyword and exact match', () => {
+  const m = maquina();
+  m.lua('Enum = Enum or {}; Enum.AuctionHouseFilter = { UsableOnly = 3, ExactMatch = 7 }');
+  m.itemInfo(101, { nombre: 'Paño de lino', calidad: 2, nivel: 20, nivelMin: 15, clase: 7 });
+  m.itemInfo(102, { nombre: 'Paño de lino grueso', calidad: 2, nivel: 20, nivelMin: 15, clase: 7 });
+  m.itemInfo(103, { nombre: 'Paño de lino', calidad: 1, nivel: 20, nivelMin: 15, clase: 7 });
+  m.itemInfo(104, { nombre: 'Paño de lino', calidad: 2, nivel: 35, nivelMin: 15, clase: 7 });
+  m.itemInfo(105, { nombre: 'Paño de lino', calidad: 2, nivel: 20, nivelMin: 45, clase: 7 });
+  m.itemInfo(106, { nombre: 'Paño de lino', calidad: 2, nivel: 20, nivelMin: 15, clase: 4 });
+  publicar(m, [101, 102, 103, 104, 105, 106].map((id) => `{itemID=${id},totalQuantity=5,minPrice=100}`));
+  abrirYEscanear(m);
+  const ok = m.lua(`${B}.buscarAvanzada({texto="  PAÑO DE LINO  ", clase=7, minReq=10, maxReq=30, minIlvl=15, maxIlvl=25, calidad=2, utilizable=true, exacta=true})`);
+  assert.equal(ok, true);
+  m.avanzar(0.05);
+  const q = m.llamadas('C_AuctionHouse.SendBrowseQuery').at(-1)[0];
+  assert.equal(q.searchString, 'PAÑO DE LINO');
+  assert.equal(q.minLevel, 10);
+  assert.equal(q.maxLevel, 30);
+  assert.deepEqual(q.filters, [3, 7]);
+  assert.deepEqual(q.itemClassFilters, [{ classID: 7 }]);
+  assert.deepEqual(resultados(m).map((r) => r.item), [101]);
+  assert.deepEqual(m.lua(`${B}.recientes()`), ['PAÑO DE LINO']);
+  sinErrores(m);
+});
+
+test('buscarAvanzada works without a keyword (including classID 0 Consumable) and skips empty recent entry', () => {
+  const m = maquina();
+  m.itemInfo(118, { nombre: 'Poción de sanación menor', calidad: 1, nivel: 5, nivelMin: 1, clase: 0 });
+  m.itemInfo(2589, { nombre: 'Paño de lino', calidad: 1, nivel: 5, nivelMin: 0, clase: 7 });
+  publicar(m, ['{itemID=118,totalQuantity=10,minPrice=50}', '{itemID=2589,totalQuantity=20,minPrice=100}']);
+  abrirYEscanear(m);
+  assert.equal(m.lua(`${B}.buscarAvanzada({texto="", clase=0, maxReq=60, maxIlvl=350})`), true);
+  m.avanzar(0.05);
+  const q = m.llamadas('C_AuctionHouse.SendBrowseQuery').at(-1)[0];
+  assert.equal(q.searchString, '');
+  assert.deepEqual(q.itemClassFilters, [{ classID: 0 }]);
+  assert.deepEqual(resultados(m).map((r) => r.item), [118]);
+  assert.deepEqual(m.lua(`${B}.recientes()`), [], 'empty keyword is not recorded in recientes');
+  // Unfiltered empty browse also succeeds.
+  assert.equal(m.lua(`${B}.buscarAvanzada({})`), true);
+  m.avanzar(0.05);
+  assert.deepEqual(resultados(m).map((r) => r.item), [118, 2589]);
+  // Closed AH returns false.
+  m.disparar('AUCTION_HOUSE_CLOSED');
+  assert.equal(m.lua(`${B}.buscarAvanzada({clase=0})`), false);
+  sinErrores(m);
+});
