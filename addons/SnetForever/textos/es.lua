@@ -610,10 +610,10 @@ es.PRINCIPAL_GRUPOS_TSM_DIAG_X_DBREGIONHISTORICAL = "En TSM es el histórico de 
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_CRAFTING = "El coste de fabricar. SnetForever usa la receta más barata que ha visto con precios de material locales, no el método de materiales de TSM."
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_SNFHISTORICO = "Lee el mismo valor que snfmercado. El histórico propio es snfhistoricodiario()."
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_DBREGIONSALEAVG = "En TSM es el precio medio de las ventas completadas en la región, no la media de mercado (DBRegionMarketAvg). SnetForever no tiene ventas de la región: la fórmula no calcula."
-es.PRINCIPAL_GRUPOS_TSM_DIAG_X_SMARTAVGBUY = "En TSM es lo que te costó de media lo que tienes ahora, según tu contabilidad y tus existencias. SmartAvgBuy no se traduce y esa fórmula no calcula. El coste propio de la app es snfcostemedio(): elígelo a mano en la fórmula."
+es.PRINCIPAL_GRUPOS_TSM_DIAG_X_SMARTAVGBUY = "En TSM es lo que te costó de media lo que tienes ahora, según tu contabilidad y tus existencias. Pasa a snfcostemedio(), que usa los recibos de compra verificados de SnetForever y no tiene valor hasta que haya recibos probados que cubran tus existencias del reino."
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_CONTABILIDAD = "Un dato de tu contabilidad personal en TSM. SnetForever aún no lo calcula."
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_VENTASREGION = "Una tasa o un volumen de ventas de la región. SnetForever no tiene esos datos."
-es.PRINCIPAL_GRUPOS_TSM_DIAG_X_PROPIEDAD = "Una propiedad del objeto (calidad o nivel). SnetForever aún no la ofrece como fuente: la fórmula no calcula."
+es.PRINCIPAL_GRUPOS_TSM_DIAG_X_PROPIEDAD = "Una propiedad del objeto (calidad, nivel de objeto o nivel mínimo) leída de la caché de objetos del juego para objetos base."
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_DESTROY = "El valor de lo que sale al destruir el objeto. SnetForever aún no lo calcula: la fórmula no calcula."
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_DESCONOCIDA = "SnetForever no conoce esta fuente."
 es.PRINCIPAL_GRUPOS_TSM_DIAG_X_APARTADA = "Es una fuente propia tuya: al reemplazar pasa a la copia de antes y ya no existe."
@@ -965,6 +965,7 @@ es.PANEL_COMERCIO_ORDENES = "/snet c abre el comercio; /snet c activar lo encien
 es.COMERCIO_FALLO = "SnetForever: el comercio ha fallado y se apaga hasta que cierres la subasta. El resto del addon sigue igual; el fallo queda guardado para el autor."
 es.COMERCIO_PRECIOS_RELOAD = "SnetForever: precios de hace %d h; haz /reload para cargar los nuevos."
 es.COMERCIO_REGIONAL_ACTUALIZADO = "SnetForever: %d fórmulas importadas de TSM usaban la media regional (DBRegionMarketAvg) y ahora leen el precio regional de la app, snfregional()."
+es.COMERCIO_SMARTAVGBUY_ACTUALIZADO = "SnetForever: %d fórmulas importadas de TSM usaban SmartAvgBuy y ahora leen el coste medio de compra de SnetForever, snfcostemedio()."
 -- Lo mismo para la cabecera de la ventana de comercio (sin el prefijo del chat).
 es.COMERCIO_RELOAD_CABECERA = "Precios de hace %d h; haz /reload para cargar los nuevos."
 
