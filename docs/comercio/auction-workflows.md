@@ -42,7 +42,7 @@ The same capped value is used when a finding appears, when a shopping scan reads
 
 The cap is on by default. Turn it off with **Never pay above market value** in the settings cog. When it is off, the formula alone decides.
 
-Sniper checks gear variants against the base item's market and regional prices, because the browse scan reports the base item.
+Sniper checks gear variants against the base item's market and regional prices, because the browse scan reports the base item. Matching `snfregional()`'s base-item scope, gear variants in Sniper are clipped using the base item's regional price rather than a variant-specific one.
 
 Sniper's rule mode does not use this cap: it already pays at most its percentage of the house's normal price. Posting minimums are not affected.
 
