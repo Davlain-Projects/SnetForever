@@ -138,3 +138,27 @@ test('no existen rutas muertas de parada ni registros sin pregunta', () => {
   assert.equal(m.lua('RESP'), 0);
   sinErrores(m);
 });
+
+test('Envio.enviar pasa modelos reales (AGY, T3, auto) sin recortar y cae a haiku si el valor no es válido', () => {
+  const casos = [
+    ['haiku', 'haiku'],
+    ['sonnet', 'sonnet'],
+    ['opus', 'opus'],
+    ['auto', 'auto'],
+    ['gemini-4-carbon-high', 'gemini-4-carbon-high'],
+    ['claudeAgent/claude-opus-5-5', 'claudeAgent/claude-opus-5-5'],
+    ['modelo invalido!', 'haiku'],
+    ['', 'haiku'],
+  ];
+  for (const [guardado, esperado] of casos) {
+    const m = conRanuras();
+    m.lua(`rawset(_G, "ULTIMO_MSG", nil)
+      local orig = SnetForever.JSON.codificar
+      SnetForever.JSON.codificar = function(t) ULTIMO_MSG = t; return orig(t) end`);
+    m.lua(`SnetForever.Ajustes.set("ia.modelo", ${JSON.stringify(guardado)})`);
+    const [ok] = enviar(m, 'hola');
+    assert.equal(ok, true, guardado);
+    assert.equal(m.lua('ULTIMO_MSG.modelo'), esperado, `${guardado} -> ${esperado}`);
+    sinErrores(m);
+  }
+});

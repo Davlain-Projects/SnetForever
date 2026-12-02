@@ -236,6 +236,12 @@ Ajustes.OPCIONES = {
   ["objetivos.marca"] = {0, 1, 2, 3, 4, 5, 6, 7, 8},
 }
 
+-- ¿Valor válido para `ia.modelo`? Acepta los tres niveles clásicos («haiku», «sonnet», «opus»), «auto» y los
+-- identificadores de modelos reales que publica la app (AGY, T3 Code…).
+function Ajustes.modeloIaValido(valor)
+  return type(valor) == "string" and #valor >= 1 and #valor <= 96 and valor:match("^[A-Za-z0-9._:/-]+$") ~= nil
+end
+
 -- Claves conocidas que no tienen valor por defecto (nil): las posiciones guardadas de la ventana, la flecha y el marco de
 -- objetivos cercanos, y el último apartado abierto del panel de opciones (Ruling F3-34; sin valor, «guia»).
 local SIN_DEFECTO = {

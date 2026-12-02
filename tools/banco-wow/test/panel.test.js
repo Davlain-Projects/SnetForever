@@ -1126,6 +1126,106 @@ test('el panel cierra las listas de sus selectores al cerrarse y al cambiar de a
   sinErrores(m);
 });
 
+test('UI.selector: opciones dinámicas por función, ancho opcional, lista desplazable (> 12) y respaldo sin etiqueta vacía', () => {
+  const m = nuevaMaquina();
+  m.lua(`SnetForever.PRUEBA = {
+    valor = "haiku",
+    lista = {},
+  }
+  for k = 1, 20 do
+    SnetForever.PRUEBA.lista[k] = {valor = "m-" .. k, texto = "Modelo largo " .. k}
+  end
+  SnetForever.PRUEBA.s = SnetForever.UI.selector(UIParent, "Modelo", function()
+    return SnetForever.PRUEBA.lista
+  end, function() return SnetForever.PRUEBA.valor end, function(v) SnetForever.PRUEBA.valor = v end, true, 250)`);
+  const S = 'SnetForever.PRUEBA.s';
+  assert.equal(m.lua(`${S}:GetWidth()`), 250);
+  // "haiku" no está en la lista dinámica: enseña la primera opción y nunca "Modelo: ".
+  assert.equal(m.lua(`${S}.texto:GetText()`), 'Modelo: Modelo largo 1');
+  m.lua(`${S}:Click()`);
+  assert.equal(m.lua(`${S}.lista:IsShown()`), true);
+  assert.equal(m.lua(`${S}.lista:GetWidth()`), 250);
+  // 20 filas acotadas a 12 visibles (242 px) con ScrollFrame desplazable.
+  assert.equal(m.lua(`${S}.lista:GetHeight()`), 12 * 20 + 2);
+  assert.ok(m.lua(`${S}.scroll:GetVerticalScrollRange()`) > 0);
+  m.lua(`${S}.scroll:GetScript("OnMouseWheel")(${S}.scroll, -1)`);
+  assert.ok(m.lua(`${S}.scroll:GetVerticalScroll()`) > 0);
+  // Al encoger la lista a 2 opciones, las 18 sobrantes se ocultan y el alto se reduce.
+  m.lua(`SnetForever.PRUEBA.lista = {{valor = "a", texto = "Uno"}, {valor = "b", texto = "Dos"}}
+    ${S}.refrescar()`);
+  assert.equal(m.lua(`${S}.filas[1]:IsShown()`), true);
+  assert.equal(m.lua(`${S}.filas[2]:IsShown()`), true);
+  assert.equal(m.lua(`${S}.filas[3]:IsShown()`), false);
+  assert.equal(m.lua(`${S}.filas[20]:IsShown()`), false);
+  assert.equal(m.lua(`${S}.lista:GetHeight()`), 2 * 20 + 2);
+  assert.equal(m.lua(`${S}.texto:GetText()`), 'Modelo: Uno');
+  sinErrores(m);
+});
+
+test('Chat con la IA: selector dinámico de modelos AGY y T3 (250 px), SNF_IA_CABECERA y cambios de motor sin etiqueta vacía', () => {
+  const m = conInicio();
+  slash(m);
+  elegir(m, 'ia');
+  const sel = `${C}["ia.modelo"]`;
+  assert.equal(m.lua(`${sel}:GetWidth()`), 250);
+
+  // 1. AGY publica 15 modelos reales mediante SNF_IA_CABECERA.
+  const modelosAgy = Array.from({ length: 15 }, (_, i) => ({
+    id: i === 1 ? 'gemini-4-carbon-high' : `agy-model-${i + 1}`,
+    nombre: i === 1 ? 'Gemini 4 Carbon (High)' : `AGY Model ${i + 1}`,
+  }));
+  m.lua(`SnetForever.Buzon.estadoApp = function() return ${aLua({
+    motor: 'ok',
+    motorNombre: 'agy',
+    modelosMotor: 'agy',
+    modeloDefectoNombre: 'Gemini 4 Neon',
+    modelos: modelosAgy,
+  })} end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  // ia.modelo era "haiku" (de Claude): el botón enseña App (Gemini 4 Neon), nunca vacío.
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: App (Gemini 4 Neon)');
+  m.lua(`${sel}:Click()`);
+  assert.equal(m.lua(`${sel}.filas[1].texto:GetText()`), 'App (Gemini 4 Neon)');
+  assert.equal(m.lua(`${sel}.filas[3].texto:GetText()`), 'Gemini 4 Carbon (High)');
+  assert.equal(m.lua(`${sel}.lista:GetHeight()`), 12 * 20 + 2);
+  m.lua(`${sel}.filas[3]:Click()`);
+  assert.equal(ajuste(m, 'ia.modelo'), 'gemini-4-carbon-high');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Gemini 4 Carbon (High)');
+
+  // 2. Cambio a T3 Code: con ia.modelo en un slug de AGY, nunca queda vacío y las filas sobrantes se ocultan.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return ${aLua({
+    motor: 'ok',
+    motorNombre: 't3',
+    modelosMotor: 't3',
+    modelos: [
+      { id: 'claudeAgent/claude-opus-5-5', nombre: 'Claude · Claude Opus 5.5' },
+      { id: 'antigravity/gemini-4-neon', nombre: 'Antigravity · Gemini 4 Neon' },
+    ],
+  })} end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Por defecto de la app');
+  assert.equal(m.lua(`${sel}.filas[4]:IsShown()`), false);
+  m.lua(`${sel}:Click()`);
+  m.lua(`${sel}.filas[2]:Click()`);
+  assert.equal(ajuste(m, 'ia.modelo'), 'claudeAgent/claude-opus-5-5');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Claude · Claude Opus 5.5');
+
+  // 3. Cambio a Claude: conserva las 3 opciones clásicas y cae a Rápido (Haiku) sin quedar vacío.
+  m.lua('SnetForever.Buzon.estadoApp = function() return {motor = "ok", motorNombre = "claude"} end');
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.equal(m.lua(`${sel}.texto:GetText()`), 'Modelo: Rápido (Haiku)');
+  m.lua(`${sel}:Click()`);
+  assert.equal(m.lua(`${sel}.filas[1].texto:GetText()`), 'Rápido (Haiku)');
+  assert.equal(m.lua(`${sel}.filas[2].texto:GetText()`), 'Más listo (Sonnet)');
+  assert.equal(m.lua(`${sel}.filas[3].texto:GetText()`), 'El más capaz (Opus)');
+  assert.equal(m.lua(`${sel}.filas[4]:IsShown()`), false);
+  m.lua(`${sel}.lista:Hide()`);
+
+  // La sección sigue cabiendo sin scroll ni solapes con el selector de 250 px.
+  comprobarApartados(m, 'ia modelos dinamicos');
+  sinErrores(m);
+});
+
 // ---------------------------------------------------------------------------------------------------
 // Aspecto, números y globales
 // ---------------------------------------------------------------------------------------------------
