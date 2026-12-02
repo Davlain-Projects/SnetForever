@@ -28,7 +28,13 @@ test('TEXTOS_APP tiene paridad exacta ES/EN en menú y diccionario completo ui s
     }
     assert.equal('cerebroTati' in TEXTOS_APP[idioma], false);
     const u = TEXTOS_APP[idioma].ui;
-    for (const k of ['ventanaTitulo', 'idioma', 'motorActivo', 'comprobarBtn', 'probarBtn', 'vincularT3Btn', 'guardarBtn', 'inicioWindows', 'autoActualizar']) {
+    for (const k of [
+      'ventanaTitulo', 'miga', 'tituloPagina', 'activoInsignia', 'juegoCerrado',
+      'idioma', 'motorActivo', 'motorEnUso', 'comprobarBtn', 'probarBtn', 'vincularT3Btn', 'guardarBtn',
+      'campoModeloClaude', 'modeloClaudeAuto', 'campoModeloCodex', 'modeloCodexAuto',
+      'campoBaseDirT3Corto', 'campoProyectoT3Corto', 'campoRutaT3Corto',
+      'inicioWindows', 'autoActualizar',
+    ]) {
       assert.ok(typeof u[k] === 'string' && u[k].length > 0, `${idioma}.ui.${k}`);
     }
     assert.match(u.t3VinculadoOk('SnetForever'), /SnetForever/);

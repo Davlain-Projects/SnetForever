@@ -1,6 +1,11 @@
-# Ventana de configuracion de motores y ajustes de SnetForever (WinForms, tema Forge Dark & Copper).
-# Se carga con dot-sourcing desde bandeja.ps1 en el mismo hilo STA de WinForms (0 ms al abrir, sin otro proceso).
+# Ventana de configuracion de motores y ajustes de SnetForever (WPF nativo, tema Forge Dark & Copper).
+# Se carga con dot-sourcing desde bandeja.ps1 en el mismo hilo STA (0 ms al abrir, sin otro proceso).
 # Este archivo es solo ASCII de 7 bits: todos los textos ES/EN llegan en UTF-8 por JSON desde Node (mensaje "ui").
+
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+Add-Type -AssemblyName WindowsFormsIntegration
 
 $script:cerrandoApp = $false
 $script:actualizandoUi = $false
@@ -10,7 +15,10 @@ $script:valoresServidor = @{}
 $script:ultimoUi = $null
 $script:ventana = $null
 $script:ui = @{}
+$script:motorElegidoCodigo = 'auto'
 $script:agyModeloIds = @('')
+$script:claudeModeloIds = @('')
+$script:codexModeloIds = @('')
 $script:t3SubIds = @('')
 $script:t3ModeloEntries = @(@{ id = ''; proveedor = ''; modelo = '' })
 $script:t3SuscripcionesDatos = @()
@@ -20,42 +28,49 @@ $script:CODIGOS_IDIOMA = @('auto', 'es', 'en')
 $script:CODIGOS_MOTOR = @('auto', 'agy', 't3', 'claude', 'codex')
 $script:MOTORES_UI = @('agy', 't3', 'claude', 'codex')
 
-function HexColor([string]$hex) {
-  return [System.Drawing.ColorTranslator]::FromHtml($hex)
+function Brocha([string]$hex) {
+  $color = [System.Windows.Media.ColorConverter]::ConvertFromString($hex)
+  $b = New-Object System.Windows.Media.SolidColorBrush($color)
+  $b.Freeze()
+  return $b
 }
 
-$script:PALETA = @{
-  bg = HexColor '#18181B'
-  header = HexColor '#1F1F24'
-  card = HexColor '#222227'
-  border = HexColor '#33333A'
-  accent = HexColor '#C87D4B'
-  accentHover = HexColor '#D99B52'
-  input = HexColor '#141417'
-  text = HexColor '#F4F4F6'
-  muted = HexColor '#A1A1AA'
-  btn = HexColor '#2C2C33'
-  btnHover = HexColor '#3A3A44'
-  pillOk = HexColor '#2E7D32'
-  pillWarn = HexColor '#B45309'
-  pillIdle = HexColor '#52525B'
-  bannerOkBg = HexColor '#1E3A24'
-  bannerOkFg = HexColor '#DCFCE7'
-  bannerWarnBg = HexColor '#3D280C'
-  bannerWarnFg = HexColor '#FEF3C7'
-  bannerErrBg = HexColor '#3F161A'
-  bannerErrFg = HexColor '#FEE2E2'
-  bannerInfoBg = HexColor '#26262E'
-  bannerInfoFg = HexColor '#F4F4F6'
+function ColorHexDeBrocha($brocha) {
+  if ($brocha -is [System.Windows.Media.SolidColorBrush]) {
+    $c = $brocha.Color
+    return ('#{0:X2}{1:X2}{2:X2}' -f $c.R, $c.G, $c.B)
+  }
+  return ''
 }
 
-$script:FUENTES = @{
-  titulo = New-Object System.Drawing.Font('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
-  subtitulo = New-Object System.Drawing.Font('Segoe UI', 10.5, [System.Drawing.FontStyle]::Bold)
-  normal = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Regular)
-  negrita = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
-  pequena = New-Object System.Drawing.Font('Segoe UI', 8.25, [System.Drawing.FontStyle]::Regular)
-  pill = New-Object System.Drawing.Font('Segoe UI', 8.25, [System.Drawing.FontStyle]::Bold)
+$script:BRUSH = @{
+  bg = Brocha '#09090C'
+  surface = Brocha '#16161B'
+  surfaceRaised = Brocha '#1F1F26'
+  surfaceHover = Brocha '#24242C'
+  border = Brocha '#2F2F38'
+  borderStrong = Brocha '#43434E'
+  borderControl = Brocha '#6A6A78'
+  text = Brocha '#FAFAFA'
+  muted = Brocha '#A8A8B3'
+  accent = Brocha '#E6AC72'
+  accentStrong = Brocha '#C97A40'
+  accentSoft = Brocha '#2A1E17'
+  pillOkBg = Brocha '#1A2E1D'
+  pillOkFg = Brocha '#7FB77E'
+  pillOkBorder = Brocha '#2D5233'
+  pillWarnBg = Brocha '#332614'
+  pillWarnFg = Brocha '#D6A76A'
+  pillWarnBorder = Brocha '#5C4322'
+  pillIdleBg = Brocha '#1F1F26'
+  pillIdleFg = Brocha '#A8A8B3'
+  pillIdleBorder = Brocha '#43434E'
+  bannerErrBg = Brocha '#35191D'
+  bannerErrFg = Brocha '#F29999'
+  bannerErrBorder = Brocha '#6B2D35'
+  bannerInfoBg = Brocha '#1F1F26'
+  bannerInfoFg = Brocha '#FAFAFA'
+  bannerInfoBorder = Brocha '#43434E'
 }
 
 function EnviarUi([hashtable]$payload) {
@@ -63,159 +78,117 @@ function EnviarUi([hashtable]$payload) {
   Enviar $payload
 }
 
-function ColorEstadoPill([string]$estado) {
+function EstiloEstadoPill([string]$estado) {
   switch ($estado) {
-    'ok' { return $script:PALETA.pillOk }
-    'sin_sesion' { return $script:PALETA.pillWarn }
-    'sin_vincular' { return $script:PALETA.pillWarn }
-    'servidor_cerrado' { return $script:PALETA.pillWarn }
-    'pago_por_uso' { return $script:PALETA.pillWarn }
-    'limite' { return $script:PALETA.pillWarn }
-    default { return $script:PALETA.pillIdle }
+    'ok' { return @{ bg = $script:BRUSH.pillOkBg; fg = $script:BRUSH.pillOkFg; border = $script:BRUSH.pillOkBorder } }
+    'sin_sesion' { return @{ bg = $script:BRUSH.pillWarnBg; fg = $script:BRUSH.pillWarnFg; border = $script:BRUSH.pillWarnBorder } }
+    'sin_vincular' { return @{ bg = $script:BRUSH.pillWarnBg; fg = $script:BRUSH.pillWarnFg; border = $script:BRUSH.pillWarnBorder } }
+    'servidor_cerrado' { return @{ bg = $script:BRUSH.pillWarnBg; fg = $script:BRUSH.pillWarnFg; border = $script:BRUSH.pillWarnBorder } }
+    'pago_por_uso' { return @{ bg = $script:BRUSH.pillWarnBg; fg = $script:BRUSH.pillWarnFg; border = $script:BRUSH.pillWarnBorder } }
+    'limite' { return @{ bg = $script:BRUSH.pillWarnBg; fg = $script:BRUSH.pillWarnFg; border = $script:BRUSH.pillWarnBorder } }
+    'aviso' { return @{ bg = $script:BRUSH.pillWarnBg; fg = $script:BRUSH.pillWarnFg; border = $script:BRUSH.pillWarnBorder } }
+    default { return @{ bg = $script:BRUSH.pillIdleBg; fg = $script:BRUSH.pillIdleFg; border = $script:BRUSH.pillIdleBorder } }
   }
 }
 
-function NuevoLabel([string]$texto, $fuente, $color, [int]$x, [int]$y, [int]$w = 0, [int]$h = 0) {
-  $l = New-Object System.Windows.Forms.Label
-  $l.Text = $texto
-  $l.Font = $fuente
-  $l.ForeColor = $color
-  $l.BackColor = [System.Drawing.Color]::Transparent
-  $l.Location = New-Object System.Drawing.Point($x, $y)
-  if ($w -gt 0 -and $h -gt 0) {
-    $l.AutoSize = $false
-    $l.Size = New-Object System.Drawing.Size($w, $h)
-  } else {
-    $l.AutoSize = $true
-  }
-  return $l
+function AplicarEstiloPill($borderCtrl, $textCtrl, [string]$estado) {
+  $st = EstiloEstadoPill $estado
+  $borderCtrl.Background = $st.bg
+  $borderCtrl.BorderBrush = $st.border
+  $textCtrl.Foreground = $st.fg
 }
 
-function NuevoPill([string]$texto, $bg, [int]$x, [int]$y) {
-  $l = New-Object System.Windows.Forms.Label
-  $l.Text = $texto
-  $l.Font = $script:FUENTES.pill
-  $l.ForeColor = $script:PALETA.text
-  $l.BackColor = $bg
-  $l.AutoSize = $true
-  $l.Padding = New-Object System.Windows.Forms.Padding(8, 3, 8, 3)
-  $l.Location = New-Object System.Drawing.Point($x, $y)
-  return $l
+function TextoSeguro($obj, [string]$prop, [string]$defecto) {
+  if ($null -ne $obj -and $null -ne $obj.$prop -and [string]$obj.$prop -ne '') { return [string]$obj.$prop }
+  return $defecto
 }
 
-function NuevoTextBox([int]$x, [int]$y, [int]$w) {
-  $tb = New-Object System.Windows.Forms.TextBox
-  $tb.Font = $script:FUENTES.normal
-  $tb.BackColor = $script:PALETA.input
-  $tb.ForeColor = $script:PALETA.text
-  $tb.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
-  $tb.Location = New-Object System.Drawing.Point($x, $y)
-  $tb.Size = New-Object System.Drawing.Size($w, 24)
-  $tb.Add_TextChanged({
-    if (-not $script:actualizandoUi) { $script:camposSucios = $true }
-  })
-  return $tb
-}
-
-function NuevoComboEditable([int]$x, [int]$y, [int]$w) {
-  $cb = New-Object System.Windows.Forms.ComboBox
-  $cb.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDown
-  $cb.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-  $cb.BackColor = $script:PALETA.input
-  $cb.ForeColor = $script:PALETA.text
-  $cb.Font = $script:FUENTES.normal
-  $cb.Location = New-Object System.Drawing.Point($x, $y)
-  $cb.Size = New-Object System.Drawing.Size($w, 24)
-  $cb.Add_TextChanged({
-    if (-not $script:actualizandoUi) { $script:camposSucios = $true }
-  })
-  $cb.Add_SelectedIndexChanged({
-    if (-not $script:actualizandoUi) { $script:camposSucios = $true }
-  })
-  return $cb
-}
-
-function NuevoBoton([string]$texto, [bool]$primario, [int]$x, [int]$y, [int]$w, [int]$h = 30) {
-  $b = New-Object System.Windows.Forms.Button
-  $b.Text = $texto
-  $b.Font = if ($primario) { $script:FUENTES.negrita } else { $script:FUENTES.normal }
-  $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-  $b.BackColor = if ($primario) { $script:PALETA.accent } else { $script:PALETA.btn }
-  $b.ForeColor = if ($primario) { HexColor '#141417' } else { $script:PALETA.text }
-  $b.FlatAppearance.BorderSize = 1
-  $b.FlatAppearance.BorderColor = if ($primario) { $script:PALETA.accentHover } else { $script:PALETA.border }
-  $b.FlatAppearance.MouseOverBackColor = if ($primario) { $script:PALETA.accentHover } else { $script:PALETA.btnHover }
-  $b.Cursor = [System.Windows.Forms.Cursors]::Hand
-  $b.Location = New-Object System.Drawing.Point($x, $y)
-  $b.Size = New-Object System.Drawing.Size($w, $h)
-  return $b
-}
-
-function NuevaTarjeta([int]$h) {
-  $p = New-Object System.Windows.Forms.Panel
-  $p.BackColor = $script:PALETA.card
-  $p.Size = New-Object System.Drawing.Size(640, $h)
-  $p.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, 12)
-  $p.Tag = $script:PALETA.border
-  $p.Add_Paint({
-    param($sender, $e)
-    $colorBorde = if ($sender.Tag -is [System.Drawing.Color]) { $sender.Tag } else { $script:PALETA.border }
-    $pen = New-Object System.Drawing.Pen($colorBorde, 1)
-    try {
-      $e.Graphics.DrawRectangle($pen, 0, 0, $sender.Width - 1, $sender.Height - 1)
-    } finally {
-      $pen.Dispose()
-    }
-  })
-  return $p
-}
-
-function CargarIconoVentana {
+function CargarIconoWpf {
   try {
-    $ruta = Join-Path $PSScriptRoot '..\recursos\snetforever.ico'
-    if (Test-Path -LiteralPath $ruta) { return New-Object System.Drawing.Icon($ruta) }
+    $ruta = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\recursos\snetforever.ico'))
+    if (Test-Path -LiteralPath $ruta) {
+      $uri = New-Object System.Uri($ruta, [System.UriKind]::Absolute)
+      return [System.Windows.Media.Imaging.BitmapFrame]::Create($uri)
+    }
   } catch { }
-  if ($iconos -and $iconos.ok) { return $iconos.ok }
-  return [System.Drawing.SystemIcons]::Application
+  return $null
 }
 
 function ActualizarTextBoxSeguro([string]$clave, $tb, [string]$valor, [bool]$forzar) {
   $anterior = if ($script:valoresServidor.ContainsKey($clave)) { [string]$script:valoresServidor[$clave] } else { $null }
   $cambioServidor = ($anterior -ne $valor)
   $script:valoresServidor[$clave] = $valor
-  if ($forzar -or -not $script:uiInicializada -or ($cambioServidor -and -not $tb.Focused)) {
+  if ($forzar -or -not $script:uiInicializada -or ($cambioServidor -and -not $tb.IsKeyboardFocusWithin)) {
     if ($tb.Text -ne $valor) { $tb.Text = $valor }
   }
 }
 
-function ResolverValorAgyModelo {
-  $cb = $script:ui.cmbAgyModelo
+function ResolverValorComboSimple($cb, [string[]]$ids) {
   if ($null -eq $cb) { return '' }
   $idx = $cb.SelectedIndex
-  if ($idx -ge 0 -and $idx -lt $script:agyModeloIds.Count -and $cb.Text -eq [string]$cb.Items[$idx]) {
-    return [string]$script:agyModeloIds[$idx]
+  if ($idx -ge 0 -and $idx -lt $ids.Count -and $cb.Text -eq [string]$cb.Items[$idx]) {
+    return [string]$ids[$idx]
   }
-  $txt = $cb.Text.Trim()
+  $txt = if ($null -ne $cb.Text) { $cb.Text.Trim() } else { '' }
   if ($txt -eq '') { return '' }
-  for ($i = 0; $i -lt $cb.Items.Count -and $i -lt $script:agyModeloIds.Count; $i++) {
-    if ([string]$cb.Items[$i] -eq $txt) { return [string]$script:agyModeloIds[$i] }
+  for ($i = 0; $i -lt $cb.Items.Count -and $i -lt $ids.Count; $i++) {
+    if ([string]$cb.Items[$i] -eq $txt) { return [string]$ids[$i] }
   }
   return $txt
 }
 
+function PoblarComboSimple($cb, $catalogo, [string]$etqAuto, [string]$valorDeseado) {
+  $items = New-Object System.Collections.ArrayList
+  $ids = New-Object System.Collections.ArrayList
+  [void]$items.Add($etqAuto)
+  [void]$ids.Add('')
+  $vistos = @{}
+  foreach ($m in @($catalogo)) {
+    if ($null -eq $m) { continue }
+    $id = if ($m -is [string]) { $m.Trim() } else { [string]$m.id }
+    if ([string]::IsNullOrWhiteSpace($id) -or $vistos.ContainsKey($id)) { continue }
+    $vistos[$id] = $true
+    $nom = if ($m -is [string]) { $id } elseif ($m.nombre) { [string]$m.nombre } else { $id }
+    [void]$items.Add($nom)
+    [void]$ids.Add($id)
+  }
+  $cb.Items.Clear()
+  foreach ($it in $items) { [void]$cb.Items.Add([string]$it) }
+  $arrIds = [string[]]@($ids)
+  $deseado = if ($null -ne $valorDeseado) { $valorDeseado.Trim() } else { '' }
+  if ($deseado -eq '') {
+    $cb.SelectedIndex = 0
+    $cb.Text = [string]$cb.Items[0]
+    return ,$arrIds
+  }
+  $idx = -1
+  for ($i = 1; $i -lt $arrIds.Count; $i++) {
+    if ([string]$arrIds[$i] -eq $deseado) { $idx = $i; break }
+  }
+  if ($idx -ge 0) {
+    $cb.SelectedIndex = $idx
+    $cb.Text = [string]$cb.Items[$idx]
+  } else {
+    $cb.SelectedIndex = -1
+    $cb.Text = $deseado
+  }
+  return ,$arrIds
+}
+
+function ResolverValorAgyModelo {
+  return ResolverValorComboSimple $script:ui.cmbAgyModelo $script:agyModeloIds
+}
+
+function ResolverValorClaudeModelo {
+  return ResolverValorComboSimple $script:ui.cmbClaudeModelo $script:claudeModeloIds
+}
+
+function ResolverValorCodexModelo {
+  return ResolverValorComboSimple $script:ui.cmbCodexModelo $script:codexModeloIds
+}
+
 function ResolverValorT3Proveedor {
-  $cb = $script:ui.cmbT3Proveedor
-  if ($null -eq $cb) { return '' }
-  $idx = $cb.SelectedIndex
-  if ($idx -ge 0 -and $idx -lt $script:t3SubIds.Count -and $cb.Text -eq [string]$cb.Items[$idx]) {
-    return [string]$script:t3SubIds[$idx]
-  }
-  $txt = $cb.Text.Trim()
-  if ($txt -eq '') { return '' }
-  for ($i = 0; $i -lt $cb.Items.Count -and $i -lt $script:t3SubIds.Count; $i++) {
-    if ([string]$cb.Items[$i] -eq $txt) { return [string]$script:t3SubIds[$i] }
-  }
-  return $txt
+  return ResolverValorComboSimple $script:ui.cmbT3Proveedor $script:t3SubIds
 }
 
 function ResolverValorT3Modelo {
@@ -230,7 +203,7 @@ function ResolverValorT3Modelo {
     $pVal = if ([string]$entry.proveedor -ne '') { [string]$entry.proveedor } else { $provElegido }
     return @{ proveedor = $pVal; modelo = $mVal }
   }
-  $txt = $cb.Text.Trim()
+  $txt = if ($null -ne $cb.Text) { $cb.Text.Trim() } else { '' }
   if ($txt -eq '') { return @{ proveedor = $provElegido; modelo = '' } }
   for ($i = 0; $i -lt $cb.Items.Count -and $i -lt $script:t3ModeloEntries.Count; $i++) {
     if ([string]$cb.Items[$i] -eq $txt) {
@@ -248,44 +221,6 @@ function ResolverValorT3Modelo {
     if ($pTxt -ne '' -and $mTxt -ne '') { return @{ proveedor = $pTxt; modelo = $mTxt } }
   }
   return @{ proveedor = $provElegido; modelo = $txt }
-}
-
-function PoblarComboAgyModelos($catalogo, $tx, [string]$valorDeseado) {
-  $cb = $script:ui.cmbAgyModelo
-  if ($null -eq $cb) { return }
-  $etqAuto = TextoSeguro $tx 'modeloAgyAuto' 'Automatico (modelo por defecto de AGY)'
-  $items = New-Object System.Collections.ArrayList
-  $ids = New-Object System.Collections.ArrayList
-  [void]$items.Add($etqAuto)
-  [void]$ids.Add('')
-  $vistos = @{}
-  foreach ($m in @($catalogo)) {
-    if ($null -eq $m) { continue }
-    $id = if ($m -is [string]) { $m.Trim() } else { [string]$m.id }
-    if ([string]::IsNullOrWhiteSpace($id) -or $vistos.ContainsKey($id)) { continue }
-    $vistos[$id] = $true
-    $nom = if ($m -is [string]) { $id } elseif ($m.nombre) { [string]$m.nombre } else { $id }
-    [void]$items.Add($nom)
-    [void]$ids.Add($id)
-  }
-  $cb.Items.Clear()
-  foreach ($it in $items) { [void]$cb.Items.Add([string]$it) }
-  $script:agyModeloIds = @($ids)
-  $deseado = if ($null -ne $valorDeseado) { $valorDeseado.Trim() } else { '' }
-  if ($deseado -eq '') {
-    $cb.SelectedIndex = 0
-    return
-  }
-  $idx = -1
-  for ($i = 1; $i -lt $script:agyModeloIds.Count; $i++) {
-    if ([string]$script:agyModeloIds[$i] -eq $deseado) { $idx = $i; break }
-  }
-  if ($idx -ge 0) {
-    $cb.SelectedIndex = $idx
-  } else {
-    $cb.SelectedIndex = -1
-    $cb.Text = $deseado
-  }
 }
 
 function PoblarComboT3Suscripciones($suscripciones, $tx, [string]$provDeseado) {
@@ -317,10 +252,11 @@ function PoblarComboT3Suscripciones($suscripciones, $tx, [string]$provDeseado) {
   }
   $cb.Items.Clear()
   foreach ($it in $items) { [void]$cb.Items.Add([string]$it) }
-  $script:t3SubIds = @($ids)
+  $script:t3SubIds = [string[]]@($ids)
   $deseado = if ($null -ne $provDeseado) { $provDeseado.Trim() } else { '' }
   if ($deseado -eq '') {
     $cb.SelectedIndex = 0
+    $cb.Text = [string]$cb.Items[0]
     return
   }
   $idx = -1
@@ -329,6 +265,7 @@ function PoblarComboT3Suscripciones($suscripciones, $tx, [string]$provDeseado) {
   }
   if ($idx -ge 0) {
     $cb.SelectedIndex = $idx
+    $cb.Text = [string]$cb.Items[$idx]
   } else {
     $cb.SelectedIndex = -1
     $cb.Text = $deseado
@@ -395,6 +332,7 @@ function PoblarComboT3Modelos([string]$provId, $tx, [string]$modeloDeseado) {
   $deseado = if ($null -ne $modeloDeseado) { $modeloDeseado.Trim() } else { '' }
   if ($deseado -eq '') {
     $cb.SelectedIndex = 0
+    $cb.Text = [string]$cb.Items[0]
     return
   }
   $idx = -1
@@ -406,9 +344,20 @@ function PoblarComboT3Modelos([string]$provId, $tx, [string]$modeloDeseado) {
   }
   if ($idx -ge 0) {
     $cb.SelectedIndex = $idx
+    $cb.Text = [string]$cb.Items[$idx]
   } else {
     $cb.SelectedIndex = -1
     $cb.Text = $deseado
+  }
+}
+
+function ActualizarSegmentosMotor([string]$codigo) {
+  $val = if ($script:CODIGOS_MOTOR -contains $codigo) { $codigo } else { 'auto' }
+  $script:motorElegidoCodigo = $val
+  foreach ($k in $script:CODIGOS_MOTOR) {
+    $btn = $script:ui.segMotores[$k]
+    if ($null -eq $btn) { continue }
+    $btn.Tag = if ($k -eq $val) { 'active' } else { $k }
   }
 }
 
@@ -428,140 +377,914 @@ function RecogerConfigMotores {
     }
     claude = @{
       ruta = $script:ui.txtClaudeRuta.Text.Trim()
+      modelo = ResolverValorClaudeModelo
     }
     codex = @{
       ruta = $script:ui.txtCodexRuta.Text.Trim()
+      modelo = ResolverValorCodexModelo
     }
   }
 }
 
-function ReorganizarVentana {
-  if ($null -eq $script:ventana -or $null -eq $script:ui.scroll) { return }
-  $ancho = [Math]::Max(580, $script:ui.scroll.ClientSize.Width - 32)
-  $y = 14
-  foreach ($ctrl in $script:ui.bloques) {
-    if (-not $ctrl.Visible) { continue }
-    $ctrl.Location = New-Object System.Drawing.Point(16, $y)
-    $ctrl.Width = $ancho
-    $y += $ctrl.Height + 12
+$script:XAML_VENTANA = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SnetForever"
+        Width="1080" Height="720"
+        MinWidth="960" MinHeight="650"
+        WindowStartupLocation="CenterScreen"
+        Background="#09090C"
+        Foreground="#FAFAFA"
+        FontFamily="Segoe UI"
+        FontSize="12.5"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style x:Key="DarkToolTipStyle" TargetType="ToolTip">
+      <Setter Property="Background" Value="#1F1F26"/>
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="BorderBrush" Value="#43434E"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style TargetType="ToolTip" BasedOn="{StaticResource DarkToolTipStyle}"/>
+
+    <Style x:Key="FieldLabel" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#A8A8B3"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,0,0,5"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+
+    <Style x:Key="CardTitle" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="FontSize" Value="14.5"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="CardVersion" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#A8A8B3"/>
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="8,1,0,0"/>
+    </Style>
+
+    <Style x:Key="CardSubtitle" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#A8A8B3"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+      <Setter Property="Margin" Value="0,5,0,10"/>
+    </Style>
+
+    <Style x:Key="EngineCard" TargetType="Border">
+      <Setter Property="Background" Value="#16161B"/>
+      <Setter Property="BorderBrush" Value="#2F2F38"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="14"/>
+      <Setter Property="Padding" Value="18,14"/>
+    </Style>
+
+    <Style x:Key="StatusPillBorder" TargetType="Border">
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="9,2"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Background" Value="#1F1F26"/>
+      <Setter Property="BorderBrush" Value="#43434E"/>
+    </Style>
+
+    <Style x:Key="StatusPillText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#A8A8B3"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="ActiveBadgeBorder" TargetType="Border">
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="8,2"/>
+      <Setter Property="Margin" Value="8,0,0,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Background" Value="#2A1E17"/>
+      <Setter Property="BorderBrush" Value="#E6AC72"/>
+      <Setter Property="Visibility" Value="Collapsed"/>
+    </Style>
+
+    <Style x:Key="ActiveBadgeText" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="Foreground" Value="#E6AC72"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+
+    <Style x:Key="DarkTextBox" TargetType="TextBox">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Background" Value="#1F1F26"/>
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="CaretBrush" Value="#E6AC72"/>
+      <Setter Property="SelectionBrush" Value="#C97A40"/>
+      <Setter Property="BorderBrush" Value="#6A6A78"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border x:Name="Bd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="9"
+                    SnapsToDevicePixels="True">
+              <ScrollViewer x:Name="PART_ContentHost"
+                            Focusable="False"
+                            HorizontalScrollBarVisibility="Hidden"
+                            VerticalScrollBarVisibility="Hidden"
+                            Margin="0"
+                            VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#E6AC72"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="#E6AC72"/>
+                <Setter TargetName="Bd" Property="Background" Value="#24242C"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="DarkComboBoxItem" TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="9,6"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="ItemBd"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="6"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="ItemBd" Property="Background" Value="#24242C"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="ItemBd" Property="Background" Value="#2A1E17"/>
+                <Setter Property="Foreground" Value="#E6AC72"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="DarkComboBox" TargetType="ComboBox">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Background" Value="#1F1F26"/>
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="BorderBrush" Value="#6A6A78"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="MaxDropDownHeight" Value="260"/>
+      <Setter Property="IsEditable" Value="False"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource DarkComboBoxItem}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="ToggleButton"
+                            Focusable="False"
+                            ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="RootBd"
+                            Background="#1F1F26"
+                            BorderBrush="#6A6A78"
+                            BorderThickness="1"
+                            CornerRadius="9"
+                            Cursor="Hand"
+                            SnapsToDevicePixels="True">
+                      <Grid>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="26"/>
+                        </Grid.ColumnDefinitions>
+                        <Path Grid.Column="1"
+                              Data="M 0 0 L 4 4 L 8 0"
+                              Stroke="#A8A8B3"
+                              StrokeThickness="1.5"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="RootBd" Property="BorderBrush" Value="#E6AC72"/>
+                        <Setter TargetName="RootBd" Property="Background" Value="#24242C"/>
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="RootBd" Property="BorderBrush" Value="#E6AC72"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="ContentSite"
+                                IsHitTestVisible="False"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                Margin="9,0,22,0"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Left"/>
+              <Popup x:Name="PART_Popup"
+                     Placement="Bottom"
+                     IsOpen="{TemplateBinding IsDropDownOpen}"
+                     AllowsTransparency="True"
+                     Focusable="False"
+                     PopupAnimation="None">
+                <Border MinWidth="{TemplateBinding ActualWidth}"
+                        MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                        Margin="0,4,0,0"
+                        CornerRadius="9"
+                        Background="#1F1F26"
+                        BorderBrush="#43434E"
+                        BorderThickness="1"
+                        Padding="4">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled"
+                                SnapsToDevicePixels="True">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="DarkEditableComboBox" TargetType="ComboBox">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Background" Value="#1F1F26"/>
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="BorderBrush" Value="#6A6A78"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="MaxDropDownHeight" Value="260"/>
+      <Setter Property="IsEditable" Value="True"/>
+      <Setter Property="IsTextSearchEnabled" Value="False"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource DarkComboBoxItem}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <Border x:Name="RootBorder"
+                      Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}"
+                      CornerRadius="9"
+                      SnapsToDevicePixels="True">
+                <Grid>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="28"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBox x:Name="PART_EditableTextBox"
+                           Grid.Column="0"
+                           Background="Transparent"
+                           Foreground="#FAFAFA"
+                           CaretBrush="#E6AC72"
+                           SelectionBrush="#C97A40"
+                           BorderThickness="0"
+                           Padding="10,0,4,0"
+                           VerticalContentAlignment="Center"
+                           FontSize="12.5"
+                           IsReadOnly="{TemplateBinding IsReadOnly}">
+                    <TextBox.Template>
+                      <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Focusable="False"
+                                      HorizontalScrollBarVisibility="Hidden"
+                                      VerticalScrollBarVisibility="Hidden"
+                                      VerticalAlignment="Center"/>
+                      </ControlTemplate>
+                    </TextBox.Template>
+                  </TextBox>
+                  <ToggleButton x:Name="DropToggle"
+                                Grid.Column="1"
+                                Focusable="False"
+                                ClickMode="Press"
+                                Cursor="Hand"
+                                IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                    <ToggleButton.Template>
+                      <ControlTemplate TargetType="ToggleButton">
+                        <Border Background="Transparent" CornerRadius="0,9,9,0">
+                          <Path x:Name="Arrow"
+                                Data="M 0 0 L 4 4 L 8 0"
+                                Stroke="#A8A8B3"
+                                StrokeThickness="1.5"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Arrow" Property="Stroke" Value="#FAFAFA"/>
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </ToggleButton.Template>
+                  </ToggleButton>
+                </Grid>
+              </Border>
+              <Popup x:Name="PART_Popup"
+                     Placement="Bottom"
+                     IsOpen="{TemplateBinding IsDropDownOpen}"
+                     AllowsTransparency="True"
+                     Focusable="False"
+                     PopupAnimation="None">
+                <Border MinWidth="{TemplateBinding ActualWidth}"
+                        MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                        Margin="0,4,0,0"
+                        CornerRadius="9"
+                        Background="#1F1F26"
+                        BorderBrush="#43434E"
+                        BorderThickness="1"
+                        Padding="4">
+                  <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled"
+                                SnapsToDevicePixels="True">
+                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#E6AC72"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#E6AC72"/>
+                <Setter TargetName="RootBorder" Property="Background" Value="#24242C"/>
+              </Trigger>
+              <Trigger Property="IsDropDownOpen" Value="True">
+                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#E6AC72"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="PrimaryButton" TargetType="Button">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="Background" Value="#C97A40"/>
+      <Setter Property="Foreground" Value="#09090C"/>
+      <Setter Property="BorderBrush" Value="#E6AC72"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="BtnBd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="9"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="BtnBd" Property="Background" Value="#D98B50"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="BtnBd" Property="Background" Value="#B56B34"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="BtnBd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SecondaryButton" TargetType="Button">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="Background" Value="#1F1F26"/>
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="BorderBrush" Value="#43434E"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="BtnBd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="9"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="BtnBd" Property="Background" Value="#24242C"/>
+                <Setter TargetName="BtnBd" Property="BorderBrush" Value="#6A6A78"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="BtnBd" Property="Background" Value="#2A2A34"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="BtnBd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SubtleButton" TargetType="Button">
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#A8A8B3"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontWeight" Value="Normal"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="BtnBd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="8"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="BtnBd" Property="Background" Value="#24242C"/>
+                <Setter TargetName="BtnBd" Property="BorderBrush" Value="#2F2F38"/>
+                <Setter Property="Foreground" Value="#FAFAFA"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="BtnBd" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="SegmentButton" TargetType="Button">
+      <Setter Property="Height" Value="30"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="Background" Value="#1F1F26"/>
+      <Setter Property="Foreground" Value="#A8A8B3"/>
+      <Setter Property="BorderBrush" Value="#2F2F38"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="SegBd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="8"
+                    Padding="{TemplateBinding Padding}"
+                    SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="SegBd" Property="Background" Value="#24242C"/>
+                <Setter TargetName="SegBd" Property="BorderBrush" Value="#43434E"/>
+                <Setter Property="Foreground" Value="#FAFAFA"/>
+              </Trigger>
+              <Trigger Property="Tag" Value="active">
+                <Setter TargetName="SegBd" Property="Background" Value="#2A1E17"/>
+                <Setter TargetName="SegBd" Property="BorderBrush" Value="#E6AC72"/>
+                <Setter Property="Foreground" Value="#E6AC72"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="DarkCheckBox" TargetType="CheckBox">
+      <Setter Property="Foreground" Value="#FAFAFA"/>
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Border x:Name="Box"
+                      Width="16" Height="16"
+                      CornerRadius="4"
+                      Background="#1F1F26"
+                      BorderBrush="#6A6A78"
+                      BorderThickness="1"
+                      VerticalAlignment="Center">
+                <Path x:Name="CheckMark"
+                      Data="M 3 8 L 6.5 11.5 L 13 4.5"
+                      Stroke="#09090C"
+                      StrokeThickness="2"
+                      Visibility="Collapsed"/>
+              </Border>
+              <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="#E6AC72"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="#E6AC72"/>
+                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="#E6AC72"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <Grid x:Name="RootGrid" Background="#09090C">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="52"/>
+    </Grid.RowDefinitions>
+
+    <!-- Band 1: CabeceraDePagina -->
+    <Border Grid.Row="0" Background="#16161B" BorderBrush="#2F2F38" BorderThickness="0,0,0,1" Padding="20,12">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+
+        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+          <TextBlock x:Name="lblMiga" Text="SnetForever / Motores de IA" FontSize="11" FontWeight="SemiBold" Foreground="#E6AC72"/>
+          <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
+            <TextBlock x:Name="lblTitulo" Text="Configurar motores" FontSize="17" FontWeight="Bold" Foreground="#FAFAFA" VerticalAlignment="Center"/>
+            <TextBlock x:Name="lblVersion" Text="" FontSize="11.5" Foreground="#A8A8B3" Margin="8,2,0,0" VerticalAlignment="Center"/>
+            <Border x:Name="pillJuegoBorder" Style="{StaticResource StatusPillBorder}" Padding="8,2" Margin="8,0,0,0">
+              <TextBlock x:Name="lblJuegoPill" Style="{StaticResource StatusPillText}" TextTrimming="CharacterEllipsis" Text=""/>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock x:Name="lblIdioma" Text="Idioma:" Foreground="#A8A8B3" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <ComboBox x:Name="cmbIdioma" Style="{StaticResource DarkComboBox}" Width="104" Margin="0,0,6,0"/>
+          <Button x:Name="btnComprobar" Style="{StaticResource SecondaryButton}" Content="Comprobar motores" Margin="0,0,6,0"/>
+          <Button x:Name="btnProbar" Style="{StaticResource SecondaryButton}" Content="Probar respuesta IA" Margin="0,0,6,0"/>
+          <Button x:Name="btnGuardar" Style="{StaticResource PrimaryButton}" Content="Guardar cambios"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Band 2: Active Engine Segmented Pill Bar + Inline Status Strip -->
+    <Grid Grid.Row="1" Margin="24,12,24,10" MinHeight="32">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock x:Name="lblMotorActivo" Text="Motor en uso:" Foreground="#A8A8B3" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <Button x:Name="btnMotorAuto" Style="{StaticResource SegmentButton}" Content="Auto" Margin="0,0,6,0"/>
+        <Button x:Name="btnMotorAgy" Style="{StaticResource SegmentButton}" Content="AGY" Margin="0,0,6,0"/>
+        <Button x:Name="btnMotorT3" Style="{StaticResource SegmentButton}" Content="T3 Code" Margin="0,0,6,0"/>
+        <Button x:Name="btnMotorClaude" Style="{StaticResource SegmentButton}" Content="Claude Code" Margin="0,0,6,0"/>
+        <Button x:Name="btnMotorCodex" Style="{StaticResource SegmentButton}" Content="ChatGPT (Codex)"/>
+      </StackPanel>
+
+      <Border x:Name="pnlBanner" Grid.Column="1" Margin="12,0,0,0" CornerRadius="9" BorderThickness="1" Padding="10,5" VerticalAlignment="Center" Visibility="Collapsed">
+        <TextBlock x:Name="lblBanner" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      </Border>
+    </Grid>
+
+    <!-- Band 3: 2 x 2 Uniform Engine Cards Grid (Zero Scroll) -->
+    <Grid Grid.Row="2" Margin="24,0,24,12">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="16"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="*"/>
+        <RowDefinition Height="16"/>
+        <RowDefinition Height="*"/>
+      </Grid.RowDefinitions>
+
+      <!-- Card (0,0): AGY (Antigravity) -->
+      <Border x:Name="cardAgy" Grid.Row="0" Grid.Column="0" Style="{StaticResource EngineCard}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="lblAgyTitulo" Style="{StaticResource CardTitle}" Text="AGY (Antigravity)"/>
+            <Border x:Name="pillAgyBorder" Style="{StaticResource StatusPillBorder}" Margin="10,0,0,0">
+              <TextBlock x:Name="pillAgy" Style="{StaticResource StatusPillText}" Text="..."/>
+            </Border>
+            <TextBlock x:Name="lblAgyVer" Style="{StaticResource CardVersion}" Text=""/>
+            <Border x:Name="badgeAgyActivo" Style="{StaticResource ActiveBadgeBorder}">
+              <TextBlock x:Name="lblAgyActivo" Style="{StaticResource ActiveBadgeText}" Text="En uso"/>
+            </Border>
+          </StackPanel>
+          <TextBlock x:Name="lblAgyHint" Grid.Row="1" Style="{StaticResource CardSubtitle}" Text=""/>
+          <StackPanel Grid.Row="2" VerticalAlignment="Center">
+            <TextBlock x:Name="lblAgyModelo" Style="{StaticResource FieldLabel}" Text="Modelo"/>
+            <ComboBox x:Name="cmbAgyModelo" Style="{StaticResource DarkEditableComboBox}"/>
+            <TextBlock x:Name="lblAgyRuta" Style="{StaticResource FieldLabel}" Text="Ruta del ejecutable (opcional)" Margin="0,10,0,5"/>
+            <TextBox x:Name="txtAgyRuta" Style="{StaticResource DarkTextBox}"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Card (0,1): T3 Code -->
+      <Border x:Name="cardT3" Grid.Row="0" Grid.Column="2" Style="{StaticResource EngineCard}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+              <TextBlock x:Name="lblT3Titulo" Style="{StaticResource CardTitle}" Text="T3 Code"/>
+              <Border x:Name="pillT3Border" Style="{StaticResource StatusPillBorder}" Margin="10,0,0,0">
+                <TextBlock x:Name="pillT3" Style="{StaticResource StatusPillText}" Text="..."/>
+              </Border>
+              <TextBlock x:Name="lblT3Ver" Style="{StaticResource CardVersion}" Text=""/>
+              <Border x:Name="badgeT3Activo" Style="{StaticResource ActiveBadgeBorder}">
+                <TextBlock x:Name="lblT3Activo" Style="{StaticResource ActiveBadgeText}" Text="En uso"/>
+              </Border>
+            </StackPanel>
+            <Button x:Name="btnVincularT3" Grid.Column="1" Style="{StaticResource SecondaryButton}" Height="26" Padding="10,0" FontSize="11.5" Content="Vincular T3 Code"/>
+          </Grid>
+          <TextBlock x:Name="lblT3Hint" Grid.Row="1" Style="{StaticResource CardSubtitle}" Text=""/>
+          <StackPanel Grid.Row="2" VerticalAlignment="Center">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="10"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0">
+                <TextBlock x:Name="lblT3Proveedor" Style="{StaticResource FieldLabel}" Text="Suscripcion habilitada"/>
+                <ComboBox x:Name="cmbT3Proveedor" Style="{StaticResource DarkEditableComboBox}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock x:Name="lblT3Modelo" Style="{StaticResource FieldLabel}" Text="Modelo disponible"/>
+                <ComboBox x:Name="cmbT3Modelo" Style="{StaticResource DarkEditableComboBox}"/>
+              </StackPanel>
+            </Grid>
+            <Grid Margin="0,10,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0">
+                <TextBlock x:Name="lblT3BaseDir" Style="{StaticResource FieldLabel}" Text="Carpeta base (~/.t3)"/>
+                <TextBox x:Name="txtT3BaseDir" Style="{StaticResource DarkTextBox}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock x:Name="lblT3Proyecto" Style="{StaticResource FieldLabel}" Text="Proyecto (opc.)"/>
+                <TextBox x:Name="txtT3Proyecto" Style="{StaticResource DarkTextBox}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="4">
+                <TextBlock x:Name="lblT3Ruta" Style="{StaticResource FieldLabel}" Text="Ruta t3 (opc.)"/>
+                <TextBox x:Name="txtT3Ruta" Style="{StaticResource DarkTextBox}"/>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Card (1,0): Claude Code -->
+      <Border x:Name="cardClaude" Grid.Row="2" Grid.Column="0" Style="{StaticResource EngineCard}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="lblClaudeTitulo" Style="{StaticResource CardTitle}" Text="Claude Code"/>
+            <Border x:Name="pillClaudeBorder" Style="{StaticResource StatusPillBorder}" Margin="10,0,0,0">
+              <TextBlock x:Name="pillClaude" Style="{StaticResource StatusPillText}" Text="..."/>
+            </Border>
+            <TextBlock x:Name="lblClaudeVer" Style="{StaticResource CardVersion}" Text=""/>
+            <Border x:Name="badgeClaudeActivo" Style="{StaticResource ActiveBadgeBorder}">
+              <TextBlock x:Name="lblClaudeActivo" Style="{StaticResource ActiveBadgeText}" Text="En uso"/>
+            </Border>
+          </StackPanel>
+          <TextBlock x:Name="lblClaudeHint" Grid.Row="1" Style="{StaticResource CardSubtitle}" Text=""/>
+          <StackPanel Grid.Row="2" VerticalAlignment="Center">
+            <TextBlock x:Name="lblClaudeModelo" Style="{StaticResource FieldLabel}" Text="Modelo"/>
+            <ComboBox x:Name="cmbClaudeModelo" Style="{StaticResource DarkEditableComboBox}"/>
+            <TextBlock x:Name="lblClaudeRuta" Style="{StaticResource FieldLabel}" Text="Ruta del ejecutable (opcional)" Margin="0,10,0,5"/>
+            <TextBox x:Name="txtClaudeRuta" Style="{StaticResource DarkTextBox}"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Card (1,1): ChatGPT (Codex) -->
+      <Border x:Name="cardCodex" Grid.Row="2" Grid.Column="2" Style="{StaticResource EngineCard}">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <TextBlock x:Name="lblCodexTitulo" Style="{StaticResource CardTitle}" Text="ChatGPT (Codex)"/>
+            <Border x:Name="pillCodexBorder" Style="{StaticResource StatusPillBorder}" Margin="10,0,0,0">
+              <TextBlock x:Name="pillCodex" Style="{StaticResource StatusPillText}" Text="..."/>
+            </Border>
+            <TextBlock x:Name="lblCodexVer" Style="{StaticResource CardVersion}" Text=""/>
+            <Border x:Name="badgeCodexActivo" Style="{StaticResource ActiveBadgeBorder}">
+              <TextBlock x:Name="lblCodexActivo" Style="{StaticResource ActiveBadgeText}" Text="En uso"/>
+            </Border>
+          </StackPanel>
+          <TextBlock x:Name="lblCodexHint" Grid.Row="1" Style="{StaticResource CardSubtitle}" Text=""/>
+          <StackPanel Grid.Row="2" VerticalAlignment="Center">
+            <TextBlock x:Name="lblCodexModelo" Style="{StaticResource FieldLabel}" Text="Modelo"/>
+            <ComboBox x:Name="cmbCodexModelo" Style="{StaticResource DarkEditableComboBox}"/>
+            <TextBlock x:Name="lblCodexRuta" Style="{StaticResource FieldLabel}" Text="Ruta del ejecutable (opcional)" Margin="0,10,0,5"/>
+            <TextBox x:Name="txtCodexRuta" Style="{StaticResource DarkTextBox}"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Band 4: Footer Bar -->
+    <Border Grid.Row="3" Background="#16161B" BorderBrush="#2F2F38" BorderThickness="0,1,0,0" Padding="24,0">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+          <CheckBox x:Name="chkInicio" Style="{StaticResource DarkCheckBox}" Content="Arrancar con Windows" Margin="0,0,22,0"/>
+          <CheckBox x:Name="chkAutoAct" Style="{StaticResource DarkCheckBox}" Content="Actualizaciones automaticas" IsChecked="True"/>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="btnDatos" Style="{StaticResource SubtleButton}" Content="Carpeta de datos" Margin="6,0,0,0"/>
+          <Button x:Name="btnGuias" Style="{StaticResource SubtleButton}" Content="Carpeta de guias" Margin="6,0,0,0"/>
+          <Button x:Name="btnRegistro" Style="{StaticResource SubtleButton}" Content="Ver registro" Margin="6,0,0,0"/>
+          <Button x:Name="btnActualizar" Style="{StaticResource SubtleButton}" Content="Buscar actualizaciones" Margin="6,0,0,0"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
+'@
+
+function TieneScrollPrincipal($nodo) {
+  if ($null -eq $nodo) { return $false }
+  if ($nodo -is [System.Windows.Controls.ScrollViewer]) { return $true }
+  if ($nodo -is [System.Windows.Controls.ComboBox] -or $nodo -is [System.Windows.Controls.TextBox]) { return $false }
+  foreach ($hijo in [System.Windows.LogicalTreeHelper]::GetChildren($nodo)) {
+    if ($hijo -is [System.Windows.DependencyObject]) {
+      if (TieneScrollPrincipal $hijo) { return $true }
+    }
   }
-  $script:ui.espaciador.Location = New-Object System.Drawing.Point(16, $y)
-  # Ajustar anchos internos que dependen del ancho de la tarjeta
-  $anchoInput = [Math]::Max(200, $ancho - 32)
-  $anchoMitad = [Math]::Max(140, [int](($ancho - 48) / 2))
-  $xMitad = 16 + $anchoMitad + 16
-
-  $script:ui.pnlBanner.Width = $ancho - 32
-  $script:ui.lblBanner.Width = $ancho - 52
-
-  # Active engine row layout
-  $wCombo = [Math]::Min(240, [Math]::Max(180, [int]($anchoInput * 0.36)))
-  $wBtnAct = [Math]::Max(140, [int](($anchoInput - $wCombo - 20) / 2))
-  $script:ui.cmbMotor.Location = New-Object System.Drawing.Point(16, 40)
-  $script:ui.cmbMotor.Width = $wCombo
-  $script:ui.btnComprobar.Location = New-Object System.Drawing.Point((16 + $wCombo + 10), 38)
-  $script:ui.btnComprobar.Width = $wBtnAct
-  $xProbar = 16 + $wCombo + 10 + $wBtnAct + 10
-  $script:ui.btnProbar.Location = New-Object System.Drawing.Point($xProbar, 38)
-  $script:ui.btnProbar.Width = [Math]::Max($wBtnAct, ($ancho - 16) - $xProbar)
-
-  # Footer checkboxes side by side without overlap
-  $script:ui.chkAutoAct.Location = New-Object System.Drawing.Point([Math]::Max(230, $script:ui.chkInicio.Right + 28), 42)
-
-  # Footer quick action buttons laid out evenly across card width
-  $gap = 8
-  $btnAncho = [Math]::Max(110, [int](($anchoInput - (3 * $gap)) / 4))
-  $script:ui.btnDatos.Location = New-Object System.Drawing.Point(16, 78)
-  $script:ui.btnDatos.Width = $btnAncho
-  $script:ui.btnGuias.Location = New-Object System.Drawing.Point((16 + $btnAncho + $gap), 78)
-  $script:ui.btnGuias.Width = $btnAncho
-  $script:ui.btnRegistro.Location = New-Object System.Drawing.Point((16 + 2 * ($btnAncho + $gap)), 78)
-  $script:ui.btnRegistro.Width = $btnAncho
-  $xUlt = 16 + 3 * ($btnAncho + $gap)
-  $script:ui.btnActualizar.Location = New-Object System.Drawing.Point($xUlt, 78)
-  $script:ui.btnActualizar.Width = [Math]::Max($btnAncho, ($ancho - 16) - $xUlt)
-
-  $script:ui.txtAgyRuta.Width = $anchoInput
-  $script:ui.cmbAgyModelo.Width = $anchoInput
-  $script:ui.lblAgyHint.Width = $anchoInput
-
-  $script:ui.txtT3Ruta.Width = $anchoInput
-  $script:ui.txtT3BaseDir.Width = $anchoMitad
-  $script:ui.lblT3Proyecto.Location = New-Object System.Drawing.Point($xMitad, 118)
-  $script:ui.txtT3Proyecto.Location = New-Object System.Drawing.Point($xMitad, 138)
-  $script:ui.txtT3Proyecto.Width = $anchoMitad
-  $script:ui.cmbT3Proveedor.Width = $anchoMitad
-  $script:ui.lblT3Modelo.Location = New-Object System.Drawing.Point($xMitad, 170)
-  $script:ui.cmbT3Modelo.Location = New-Object System.Drawing.Point($xMitad, 190)
-  $script:ui.cmbT3Modelo.Width = $anchoMitad
-  $script:ui.lblT3Hint.Width = $anchoInput
-
-  $script:ui.txtClaudeRuta.Width = $anchoInput
-  $script:ui.lblClaudeHint.Width = $anchoInput
-
-  $script:ui.txtCodexRuta.Width = $anchoInput
-  $script:ui.lblCodexHint.Width = $anchoInput
-
-  # Header derecho (selector idioma)
-  $wHdr = $script:ui.header.ClientSize.Width
-  $script:ui.cmbIdioma.Location = New-Object System.Drawing.Point([Math]::Max(360, $wHdr - 156), 19)
-  $script:ui.lblIdioma.Location = New-Object System.Drawing.Point([Math]::Max(280, $script:ui.cmbIdioma.Left - $script:ui.lblIdioma.Width - 8), 23)
-  $script:ui.lineaCobre.Width = $wHdr
+  return $false
 }
 
 function Inicializar-VentanaConfig {
   if ($null -ne $script:ventana) { return $script:ventana }
 
-  $f = New-Object System.Windows.Forms.Form
-  $f.Text = 'SnetForever'
-  $f.Size = New-Object System.Drawing.Size(700, 680)
-  $f.MinimumSize = New-Object System.Drawing.Size(640, 560)
-  $f.StartPosition = [System.Windows.Forms.FormStartPosition]::CenterScreen
-  $f.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
-  $f.BackColor = $script:PALETA.bg
-  $f.ForeColor = $script:PALETA.text
-  $f.Font = $script:FUENTES.normal
-  $f.Icon = CargarIconoVentana
-  $f.KeyPreview = $true
+  $sr = New-Object System.IO.StringReader($script:XAML_VENTANA)
+  $xr = [System.Xml.XmlReader]::Create($sr)
+  try {
+    $w = [System.Windows.Markup.XamlReader]::Load($xr)
+  } finally {
+    $xr.Close()
+    $sr.Dispose()
+  }
 
-  $f.Add_KeyDown({
+  [System.Windows.Forms.Integration.ElementHost]::EnableModelessKeyboardInterop($w)
+
+  $ico = CargarIconoWpf
+  if ($null -ne $ico) { $w.Icon = $ico }
+
+  $w.Add_PreviewKeyDown({
     param($sender, $e)
-    if ($e.KeyCode -eq [System.Windows.Forms.Keys]::Escape) {
+    if ($e.Key -eq [System.Windows.Input.Key]::Escape) {
       $sender.Hide()
       $e.Handled = $true
     }
   })
 
-  $f.Add_FormClosing({
+  $w.Add_Closing({
     param($sender, $e)
-    if (-not $script:cerrandoApp -and $e.CloseReason -eq [System.Windows.Forms.CloseReason]::UserClosing) {
+    if (-not $script:cerrandoApp) {
       $e.Cancel = $true
       $sender.Hide()
     }
   })
 
-  # ---------- 1. Header bar ----------
-  $header = New-Object System.Windows.Forms.Panel
-  $header.Dock = [System.Windows.Forms.DockStyle]::Top
-  $header.Height = 64
-  $header.BackColor = $script:PALETA.header
+  $nombres = @(
+    'RootGrid',
+    'lblMiga', 'lblTitulo', 'lblVersion', 'pillJuegoBorder', 'lblJuegoPill',
+    'lblIdioma', 'cmbIdioma', 'btnComprobar', 'btnProbar', 'btnGuardar',
+    'lblMotorActivo', 'btnMotorAuto', 'btnMotorAgy', 'btnMotorT3', 'btnMotorClaude', 'btnMotorCodex',
+    'pnlBanner', 'lblBanner',
+    'cardAgy', 'lblAgyTitulo', 'pillAgyBorder', 'pillAgy', 'lblAgyVer', 'badgeAgyActivo', 'lblAgyActivo',
+    'lblAgyHint', 'lblAgyModelo', 'cmbAgyModelo', 'lblAgyRuta', 'txtAgyRuta',
+    'cardT3', 'lblT3Titulo', 'pillT3Border', 'pillT3', 'lblT3Ver', 'badgeT3Activo', 'lblT3Activo',
+    'btnVincularT3', 'lblT3Hint', 'lblT3Proveedor', 'cmbT3Proveedor', 'lblT3Modelo', 'cmbT3Modelo',
+    'lblT3BaseDir', 'txtT3BaseDir', 'lblT3Proyecto', 'txtT3Proyecto', 'lblT3Ruta', 'txtT3Ruta',
+    'cardClaude', 'lblClaudeTitulo', 'pillClaudeBorder', 'pillClaude', 'lblClaudeVer', 'badgeClaudeActivo', 'lblClaudeActivo',
+    'lblClaudeHint', 'lblClaudeModelo', 'cmbClaudeModelo', 'lblClaudeRuta', 'txtClaudeRuta',
+    'cardCodex', 'lblCodexTitulo', 'pillCodexBorder', 'pillCodex', 'lblCodexVer', 'badgeCodexActivo', 'lblCodexActivo',
+    'lblCodexHint', 'lblCodexModelo', 'cmbCodexModelo', 'lblCodexRuta', 'txtCodexRuta',
+    'chkInicio', 'chkAutoAct', 'btnDatos', 'btnGuias', 'btnRegistro', 'btnActualizar'
+  )
 
-  $lblTitulo = NuevoLabel 'SnetForever' $script:FUENTES.titulo $script:PALETA.text 16 14
-  $lblVersion = NuevoLabel '' $script:FUENTES.negrita $script:PALETA.accentHover 154 20
-  $lblJuegoPill = NuevoPill 'Game' $script:PALETA.pillIdle 220 18
+  $u = @{}
+  foreach ($n in $nombres) {
+    $u[$n] = $w.FindName($n)
+  }
 
-  $lblIdioma = NuevoLabel 'Idioma:' $script:FUENTES.normal $script:PALETA.muted 440 23
-  $cmbIdioma = New-Object System.Windows.Forms.ComboBox
-  $cmbIdioma.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-  $cmbIdioma.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-  $cmbIdioma.BackColor = $script:PALETA.input
-  $cmbIdioma.ForeColor = $script:PALETA.text
-  $cmbIdioma.Font = $script:FUENTES.normal
-  $cmbIdioma.Size = New-Object System.Drawing.Size(140, 24)
-  $cmbIdioma.Location = New-Object System.Drawing.Point(520, 19)
-  [void]$cmbIdioma.Items.AddRange(@('Auto', 'Espanol', 'English'))
-  $cmbIdioma.SelectedIndex = 0
-  $cmbIdioma.Add_SelectedIndexChanged({
+  $u.tarjetas = @{ agy = $u.cardAgy; t3 = $u.cardT3; claude = $u.cardClaude; codex = $u.cardCodex }
+  $u.pills = @{ agy = $u.pillAgy; t3 = $u.pillT3; claude = $u.pillClaude; codex = $u.pillCodex }
+  $u.pillBorders = @{ agy = $u.pillAgyBorder; t3 = $u.pillT3Border; claude = $u.pillClaudeBorder; codex = $u.pillCodexBorder }
+  $u.versiones = @{ agy = $u.lblAgyVer; t3 = $u.lblT3Ver; claude = $u.lblClaudeVer; codex = $u.lblCodexVer }
+  $u.hints = @{ agy = $u.lblAgyHint; t3 = $u.lblT3Hint; claude = $u.lblClaudeHint; codex = $u.lblCodexHint }
+  $u.badgesActivo = @{ agy = $u.badgeAgyActivo; t3 = $u.badgeT3Activo; claude = $u.badgeClaudeActivo; codex = $u.badgeCodexActivo }
+  $u.labelsActivo = @{ agy = $u.lblAgyActivo; t3 = $u.lblT3Activo; claude = $u.lblClaudeActivo; codex = $u.lblCodexActivo }
+  $u.segMotores = @{
+    auto = $u.btnMotorAuto
+    agy = $u.btnMotorAgy
+    t3 = $u.btnMotorT3
+    claude = $u.btnMotorClaude
+    codex = $u.btnMotorCodex
+  }
+
+  $script:ui = $u
+
+  # Language combo
+  foreach ($op in @('Auto', 'Espanol', 'English')) { [void]$u.cmbIdioma.Items.Add($op) }
+  $u.cmbIdioma.SelectedIndex = 0
+  $u.cmbIdioma.Add_SelectionChanged({
     if ($script:actualizandoUi) { return }
     $idx = $script:ui.cmbIdioma.SelectedIndex
     if ($idx -ge 0 -and $idx -lt $script:CODIGOS_IDIOMA.Count) {
@@ -569,99 +1292,46 @@ function Inicializar-VentanaConfig {
     }
   })
 
-  $lineaCobre = New-Object System.Windows.Forms.Panel
-  $lineaCobre.BackColor = $script:PALETA.accent
-  $lineaCobre.Location = New-Object System.Drawing.Point(0, 62)
-  $lineaCobre.Size = New-Object System.Drawing.Size(700, 2)
-
-  $header.Controls.AddRange(@($lblTitulo, $lblVersion, $lblJuegoPill, $lblIdioma, $cmbIdioma, $lineaCobre))
-
-  # ---------- Scroll container ----------
-  $scroll = New-Object System.Windows.Forms.Panel
-  $scroll.Dock = [System.Windows.Forms.DockStyle]::Fill
-  $scroll.AutoScroll = $true
-  $scroll.BackColor = $script:PALETA.bg
-
-  # ---------- 2. Active Engine Bar ----------
-  $cardActivo = NuevaTarjeta 112
-  $lblMotorActivo = NuevoLabel 'Motor activo' $script:FUENTES.subtitulo $script:PALETA.text 16 12
-  $cmbMotor = New-Object System.Windows.Forms.ComboBox
-  $cmbMotor.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDownList
-  $cmbMotor.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
-  $cmbMotor.BackColor = $script:PALETA.input
-  $cmbMotor.ForeColor = $script:PALETA.text
-  $cmbMotor.Font = $script:FUENTES.normal
-  $cmbMotor.Location = New-Object System.Drawing.Point(16, 40)
-  $cmbMotor.Size = New-Object System.Drawing.Size(220, 26)
-  [void]$cmbMotor.Items.AddRange(@('Auto', 'AGY (Antigravity)', 'T3 Code', 'Claude Code', 'ChatGPT (Codex)'))
-  $cmbMotor.SelectedIndex = 0
-  $cmbMotor.Add_SelectedIndexChanged({
+  # Segmented engine buttons
+  $u.btnMotorAuto.Add_Click({
     if ($script:actualizandoUi) { return }
-    $idx = $script:ui.cmbMotor.SelectedIndex
-    if ($idx -ge 0 -and $idx -lt $script:CODIGOS_MOTOR.Count) {
-      EnviarUi @{ accion = 'elegir_motor'; valor = $script:CODIGOS_MOTOR[$idx] }
-    }
+    ActualizarSegmentosMotor 'auto'
+    EnviarUi @{ accion = 'elegir_motor'; valor = 'auto' }
+  })
+  $u.btnMotorAgy.Add_Click({
+    if ($script:actualizandoUi) { return }
+    ActualizarSegmentosMotor 'agy'
+    EnviarUi @{ accion = 'elegir_motor'; valor = 'agy' }
+  })
+  $u.btnMotorT3.Add_Click({
+    if ($script:actualizandoUi) { return }
+    ActualizarSegmentosMotor 't3'
+    EnviarUi @{ accion = 'elegir_motor'; valor = 't3' }
+  })
+  $u.btnMotorClaude.Add_Click({
+    if ($script:actualizandoUi) { return }
+    ActualizarSegmentosMotor 'claude'
+    EnviarUi @{ accion = 'elegir_motor'; valor = 'claude' }
+  })
+  $u.btnMotorCodex.Add_Click({
+    if ($script:actualizandoUi) { return }
+    ActualizarSegmentosMotor 'codex'
+    EnviarUi @{ accion = 'elegir_motor'; valor = 'codex' }
+  })
+  ActualizarSegmentosMotor 'auto'
+
+  # Header actions
+  $u.btnComprobar.Add_Click({ EnviarUi @{ accion = 'comprobar' } })
+  $u.btnProbar.Add_Click({ EnviarUi @{ accion = 'probar_ia_ventana' } })
+  $u.btnGuardar.Add_Click({
+    $script:camposSucios = $false
+    $cfg = RecogerConfigMotores
+    $cfg['accion'] = 'guardar_config_motores'
+    EnviarUi $cfg
   })
 
-  $btnComprobar = NuevoBoton 'Comprobar motores' $false 248 38 170 30
-  $btnComprobar.Add_Click({ EnviarUi @{ accion = 'comprobar' } })
-
-  $btnProbar = NuevoBoton 'Probar respuesta IA' $true 430 38 175 30
-  $btnProbar.Add_Click({ EnviarUi @{ accion = 'probar_ia_ventana' } })
-
-  $pnlBanner = New-Object System.Windows.Forms.Panel
-  $pnlBanner.Location = New-Object System.Drawing.Point(16, 78)
-  $pnlBanner.Size = New-Object System.Drawing.Size(608, 46)
-  $pnlBanner.BackColor = $script:PALETA.bannerInfoBg
-  $pnlBanner.Visible = $false
-  $lblBanner = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.bannerInfoFg 10 6 588 34
-  $pnlBanner.Controls.Add($lblBanner)
-
-  $cardActivo.Controls.AddRange(@($lblMotorActivo, $cmbMotor, $btnComprobar, $btnProbar, $pnlBanner))
-
-  # ---------- 3A. AGY Card ----------
-  $cardAgy = NuevaTarjeta 186
-  $lblAgyTitulo = NuevoLabel 'AGY (Antigravity)' $script:FUENTES.subtitulo $script:PALETA.text 16 12
-  $pillAgy = NuevoPill 'idle' $script:PALETA.pillIdle 210 11
-  $lblAgyVer = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 360 15
-  $lblAgyHint = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 16 40 608 24
-  $lblAgyRuta = NuevoLabel 'Ruta ejecutable (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 68
-  $txtAgyRuta = NuevoTextBox 16 86 608
-  $lblAgyModelo = NuevoLabel 'Modelo por defecto (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 118
-  $cmbAgyModelo = NuevoComboEditable 16 136 608
-  $cardAgy.Controls.AddRange(@($lblAgyTitulo, $pillAgy, $lblAgyVer, $lblAgyHint, $lblAgyRuta, $txtAgyRuta, $lblAgyModelo, $cmbAgyModelo))
-
-  # ---------- 3B. T3 Code Card ----------
-  $cardT3 = NuevaTarjeta 266
-  $lblT3Titulo = NuevoLabel 'T3 Code' $script:FUENTES.subtitulo $script:PALETA.text 16 12
-  $pillT3 = NuevoPill 'idle' $script:PALETA.pillIdle 210 11
-  $lblT3Ver = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 360 15
-  $lblT3Hint = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 16 40 608 24
-  $lblT3Ruta = NuevoLabel 'Ruta ejecutable (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 68
-  $txtT3Ruta = NuevoTextBox 16 86 608
-  $lblT3BaseDir = NuevoLabel 'Carpeta base (~/.t3)' $script:FUENTES.pequena $script:PALETA.muted 16 118
-  $txtT3BaseDir = NuevoTextBox 16 138 296
-  $lblT3Proyecto = NuevoLabel 'Proyecto (carpeta)' $script:FUENTES.pequena $script:PALETA.muted 328 118
-  $txtT3Proyecto = NuevoTextBox 328 138 296
-  $lblT3Proveedor = NuevoLabel 'Suscripcion habilitada' $script:FUENTES.pequena $script:PALETA.muted 16 170
-  $cmbT3Proveedor = NuevoComboEditable 16 190 296
-  $lblT3Modelo = NuevoLabel 'Modelo disponible' $script:FUENTES.pequena $script:PALETA.muted 328 170
-  $cmbT3Modelo = NuevoComboEditable 328 190 296
-  $cmbT3Proveedor.Add_SelectedIndexChanged({
-    if ($script:actualizandoUi) { return }
-    $script:camposSucios = $true
-    $provId = ResolverValorT3Proveedor
-    $txActual = if ($null -ne $script:ultimoUi) { $script:ultimoUi.textos } else { $null }
-    $prev = $script:actualizandoUi
-    $script:actualizandoUi = $true
-    try {
-      PoblarComboT3Modelos $provId $txActual ''
-    } finally {
-      $script:actualizandoUi = $prev
-    }
-  })
-  $btnVincularT3 = NuevoBoton 'Vincular T3 Code' $true 16 224 190 30
-  $btnVincularT3.Add_Click({
+  # T3 link & cascading subscription -> model
+  $u.btnVincularT3.Add_Click({
     $script:camposSucios = $false
     $t3Sel = ResolverValorT3Modelo
     EnviarUi @{
@@ -673,153 +1343,80 @@ function Inicializar-VentanaConfig {
       modelo = [string]$t3Sel.modelo
     }
   })
-  $cardT3.Controls.AddRange(@(
-    $lblT3Titulo, $pillT3, $lblT3Ver, $lblT3Hint,
-    $lblT3Ruta, $txtT3Ruta,
-    $lblT3BaseDir, $txtT3BaseDir, $lblT3Proyecto, $txtT3Proyecto,
-    $lblT3Proveedor, $cmbT3Proveedor, $lblT3Modelo, $cmbT3Modelo,
-    $btnVincularT3
-  ))
 
-  # ---------- 3C. Claude Code Card ----------
-  $cardClaude = NuevaTarjeta 128
-  $lblClaudeTitulo = NuevoLabel 'Claude Code' $script:FUENTES.subtitulo $script:PALETA.text 16 12
-  $pillClaude = NuevoPill 'idle' $script:PALETA.pillIdle 210 11
-  $lblClaudeVer = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 360 15
-  $lblClaudeHint = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 16 40 608 24
-  $lblClaudeRuta = NuevoLabel 'Ruta ejecutable (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 68
-  $txtClaudeRuta = NuevoTextBox 16 86 608
-  $cardClaude.Controls.AddRange(@($lblClaudeTitulo, $pillClaude, $lblClaudeVer, $lblClaudeHint, $lblClaudeRuta, $txtClaudeRuta))
-
-  # ---------- 3D. Codex Card ----------
-  $cardCodex = NuevaTarjeta 128
-  $lblCodexTitulo = NuevoLabel 'ChatGPT (Codex)' $script:FUENTES.subtitulo $script:PALETA.text 16 12
-  $pillCodex = NuevoPill 'idle' $script:PALETA.pillIdle 210 11
-  $lblCodexVer = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 360 15
-  $lblCodexHint = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 16 40 608 24
-  $lblCodexRuta = NuevoLabel 'Ruta ejecutable (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 68
-  $txtCodexRuta = NuevoTextBox 16 86 608
-  $cardCodex.Controls.AddRange(@($lblCodexTitulo, $pillCodex, $lblCodexVer, $lblCodexHint, $lblCodexRuta, $txtCodexRuta))
-
-  # ---------- Save Settings Row ----------
-  $pnlGuardar = New-Object System.Windows.Forms.Panel
-  $pnlGuardar.BackColor = $script:PALETA.bg
-  $pnlGuardar.Size = New-Object System.Drawing.Size(640, 38)
-  $btnGuardar = NuevoBoton 'Guardar ajustes' $true 0 2 180 32
-  $btnGuardar.Add_Click({
-    $script:camposSucios = $false
-    $cfg = RecogerConfigMotores
-    $cfg['accion'] = 'guardar_config_motores'
-    EnviarUi $cfg
-  })
-  $lblGuardarHint = NuevoLabel '' $script:FUENTES.pequena $script:PALETA.muted 194 10
-  $pnlGuardar.Controls.AddRange(@($btnGuardar, $lblGuardarHint))
-
-  # ---------- 4. General & Quick Actions Footer ----------
-  $cardGeneral = NuevaTarjeta 124
-  $lblGeneral = NuevoLabel 'General' $script:FUENTES.subtitulo $script:PALETA.text 16 12
-
-  $chkInicio = New-Object System.Windows.Forms.CheckBox
-  $chkInicio.Text = 'Arrancar con Windows'
-  $chkInicio.Font = $script:FUENTES.normal
-  $chkInicio.ForeColor = $script:PALETA.text
-  $chkInicio.BackColor = [System.Drawing.Color]::Transparent
-  $chkInicio.AutoSize = $true
-  $chkInicio.Location = New-Object System.Drawing.Point(16, 42)
-  $chkInicio.Add_CheckedChanged({
+  $u.cmbT3Proveedor.Add_SelectionChanged({
     if ($script:actualizandoUi) { return }
-    EnviarUi @{ accion = 'cambiar_inicio'; valor = [bool]$script:ui.chkInicio.Checked }
+    $script:camposSucios = $true
+    $idx = $script:ui.cmbT3Proveedor.SelectedIndex
+    if ($idx -ge 0 -and $idx -lt $script:ui.cmbT3Proveedor.Items.Count) {
+      $script:ui.cmbT3Proveedor.Text = [string]$script:ui.cmbT3Proveedor.Items[$idx]
+    }
+    $provId = ResolverValorT3Proveedor
+    $txActual = if ($null -ne $script:ultimoUi) { $script:ultimoUi.textos } else { $null }
+    $prev = $script:actualizandoUi
+    $script:actualizandoUi = $true
+    try {
+      PoblarComboT3Modelos $provId $txActual ''
+    } finally {
+      $script:actualizandoUi = $prev
+    }
   })
 
-  $chkAutoAct = New-Object System.Windows.Forms.CheckBox
-  $chkAutoAct.Text = 'Actualizaciones automaticas'
-  $chkAutoAct.Font = $script:FUENTES.normal
-  $chkAutoAct.ForeColor = $script:PALETA.text
-  $chkAutoAct.BackColor = [System.Drawing.Color]::Transparent
-  $chkAutoAct.AutoSize = $true
-  $chkAutoAct.Checked = $true
-  $chkAutoAct.Location = New-Object System.Drawing.Point(250, 42)
-  $chkAutoAct.Add_CheckedChanged({
-    if ($script:actualizandoUi) { return }
-    EnviarUi @{ accion = 'cambiar_auto_actualizar'; valor = [bool]$script:ui.chkAutoAct.Checked }
-  })
-
-  $btnDatos = NuevoBoton 'Carpeta de datos' $false 16 78 138 30
-  $btnDatos.Add_Click({ EnviarUi @{ accion = 'abrir_datos' } })
-  $btnGuias = NuevoBoton 'Carpeta de guias' $false 164 78 138 30
-  $btnGuias.Add_Click({ EnviarUi @{ accion = 'abrir_guias' } })
-  $btnRegistro = NuevoBoton 'Ver registro' $false 312 78 120 30
-  $btnRegistro.Add_Click({ EnviarUi @{ accion = 'abrir_registro' } })
-  $btnActualizar = NuevoBoton 'Buscar actualizaciones' $false 442 78 182 30
-  $btnActualizar.Add_Click({ EnviarUi @{ accion = 'buscar_actualizaciones' } })
-
-  $cardGeneral.Controls.AddRange(@($lblGeneral, $chkInicio, $chkAutoAct, $btnDatos, $btnGuias, $btnRegistro, $btnActualizar))
-
-  $espaciador = New-Object System.Windows.Forms.Panel
-  $espaciador.Size = New-Object System.Drawing.Size(10, 12)
-  $espaciador.BackColor = $script:PALETA.bg
-
-  $bloques = @($cardActivo, $cardAgy, $cardT3, $cardClaude, $cardCodex, $pnlGuardar, $cardGeneral)
-  foreach ($b in $bloques) { [void]$scroll.Controls.Add($b) }
-  [void]$scroll.Controls.Add($espaciador)
-
-  # Dock order: Fill first, Top second in Controls.Add (or Add Fill then Add Top)
-  $f.Controls.Add($scroll)
-  $f.Controls.Add($header)
-
-  $tooltip = New-Object System.Windows.Forms.ToolTip
-  $tooltip.AutoPopDelay = 7000
-  $tooltip.InitialDelay = 400
-  $tooltip.ReshowDelay = 200
-
-  $script:ui = @{
-    tooltip = $tooltip
-    header = $header; scroll = $scroll; lineaCobre = $lineaCobre; bloques = $bloques; espaciador = $espaciador
-    lblTitulo = $lblTitulo; lblVersion = $lblVersion; lblJuegoPill = $lblJuegoPill
-    lblIdioma = $lblIdioma; cmbIdioma = $cmbIdioma
-    cardActivo = $cardActivo; lblMotorActivo = $lblMotorActivo; cmbMotor = $cmbMotor
-    btnComprobar = $btnComprobar; btnProbar = $btnProbar; pnlBanner = $pnlBanner; lblBanner = $lblBanner
-    cardAgy = $cardAgy; lblAgyTitulo = $lblAgyTitulo; pillAgy = $pillAgy; lblAgyVer = $lblAgyVer
-    lblAgyHint = $lblAgyHint; lblAgyRuta = $lblAgyRuta; txtAgyRuta = $txtAgyRuta
-    lblAgyModelo = $lblAgyModelo; cmbAgyModelo = $cmbAgyModelo
-    cardT3 = $cardT3; lblT3Titulo = $lblT3Titulo; pillT3 = $pillT3; lblT3Ver = $lblT3Ver
-    lblT3Hint = $lblT3Hint; lblT3Ruta = $lblT3Ruta; txtT3Ruta = $txtT3Ruta
-    lblT3BaseDir = $lblT3BaseDir; txtT3BaseDir = $txtT3BaseDir; lblT3Proyecto = $lblT3Proyecto; txtT3Proyecto = $txtT3Proyecto
-    lblT3Proveedor = $lblT3Proveedor; cmbT3Proveedor = $cmbT3Proveedor; lblT3Modelo = $lblT3Modelo; cmbT3Modelo = $cmbT3Modelo
-    btnVincularT3 = $btnVincularT3
-    cardClaude = $cardClaude; lblClaudeTitulo = $lblClaudeTitulo; pillClaude = $pillClaude; lblClaudeVer = $lblClaudeVer
-    lblClaudeHint = $lblClaudeHint; lblClaudeRuta = $lblClaudeRuta; txtClaudeRuta = $txtClaudeRuta
-    cardCodex = $cardCodex; lblCodexTitulo = $lblCodexTitulo; pillCodex = $pillCodex; lblCodexVer = $lblCodexVer
-    lblCodexHint = $lblCodexHint; lblCodexRuta = $lblCodexRuta; txtCodexRuta = $txtCodexRuta
-    btnGuardar = $btnGuardar; lblGuardarHint = $lblGuardarHint
-    cardGeneral = $cardGeneral; lblGeneral = $lblGeneral; chkInicio = $chkInicio; chkAutoAct = $chkAutoAct
-    btnDatos = $btnDatos; btnGuias = $btnGuias; btnRegistro = $btnRegistro; btnActualizar = $btnActualizar
-    tarjetas = @{ agy = $cardAgy; t3 = $cardT3; claude = $cardClaude; codex = $cardCodex }
-    pills = @{ agy = $pillAgy; t3 = $pillT3; claude = $pillClaude; codex = $pillCodex }
-    versiones = @{ agy = $lblAgyVer; t3 = $lblT3Ver; claude = $lblClaudeVer; codex = $lblCodexVer }
-    hints = @{ agy = $lblAgyHint; t3 = $lblT3Hint; claude = $lblClaudeHint; codex = $lblCodexHint }
-    titulosCard = @{ agy = $lblAgyTitulo; t3 = $lblT3Titulo; claude = $lblClaudeTitulo; codex = $lblCodexTitulo }
+  foreach ($cb in @($u.cmbAgyModelo, $u.cmbT3Modelo, $u.cmbClaudeModelo, $u.cmbCodexModelo)) {
+    $cb.Add_SelectionChanged({
+      param($sender, $e)
+      if ($script:actualizandoUi) { return }
+      $script:camposSucios = $true
+      $idx = $sender.SelectedIndex
+      if ($idx -ge 0 -and $idx -lt $sender.Items.Count) {
+        $sender.Text = [string]$sender.Items[$idx]
+      }
+    })
   }
 
-  $script:ventana = $f
-  $f.Add_Resize({ ReorganizarVentana })
-  $scroll.Add_Resize({ ReorganizarVentana })
-  ReorganizarVentana
+  foreach ($tb in @($u.txtAgyRuta, $u.txtT3Ruta, $u.txtT3BaseDir, $u.txtT3Proyecto, $u.txtClaudeRuta, $u.txtCodexRuta)) {
+    $tb.Add_TextChanged({
+      if (-not $script:actualizandoUi) { $script:camposSucios = $true }
+    })
+  }
+
+  # Footer checkboxes & actions
+  $u.chkInicio.Add_Checked({
+    if ($script:actualizandoUi) { return }
+    EnviarUi @{ accion = 'cambiar_inicio'; valor = $true }
+  })
+  $u.chkInicio.Add_Unchecked({
+    if ($script:actualizandoUi) { return }
+    EnviarUi @{ accion = 'cambiar_inicio'; valor = $false }
+  })
+  $u.chkAutoAct.Add_Checked({
+    if ($script:actualizandoUi) { return }
+    EnviarUi @{ accion = 'cambiar_auto_actualizar'; valor = $true }
+  })
+  $u.chkAutoAct.Add_Unchecked({
+    if ($script:actualizandoUi) { return }
+    EnviarUi @{ accion = 'cambiar_auto_actualizar'; valor = $false }
+  })
+
+  $u.btnDatos.Add_Click({ EnviarUi @{ accion = 'abrir_datos' } })
+  $u.btnGuias.Add_Click({ EnviarUi @{ accion = 'abrir_guias' } })
+  $u.btnRegistro.Add_Click({ EnviarUi @{ accion = 'abrir_registro' } })
+  $u.btnActualizar.Add_Click({ EnviarUi @{ accion = 'buscar_actualizaciones' } })
+
+  $script:ventana = $w
   if ($null -ne $script:ultimoUi) { Aplicar-EstadoVentana $script:ultimoUi }
-  return $f
+  return $w
 }
 
 function Mostrar-VentanaConfig {
   $v = Inicializar-VentanaConfig
-  if (-not $v.Visible) { $v.Show() }
-  $v.WindowState = [System.Windows.Forms.FormWindowState]::Normal
-  $v.Activate()
-  $v.BringToFront()
-}
-
-function TextoSeguro($obj, [string]$prop, [string]$defecto) {
-  if ($null -ne $obj -and $null -ne $obj.$prop -and [string]$obj.$prop -ne '') { return [string]$obj.$prop }
-  return $defecto
+  $v.Show()
+  if ($v.WindowState -eq [System.Windows.WindowState]::Minimized) {
+    $v.WindowState = [System.Windows.WindowState]::Normal
+  }
+  [void]$v.Activate()
+  $v.Topmost = $true
+  $v.Topmost = $false
 }
 
 function Aplicar-EstadoVentana($datos) {
@@ -832,20 +1429,18 @@ function Aplicar-EstadoVentana($datos) {
     $forzar = ($datos.forzarCampos -eq $true)
     if ($forzar) { $script:camposSucios = $false }
 
-    # Header
-    $tituloVentana = TextoSeguro $tx 'ventanaTitulo' 'SnetForever'
-    $v.Text = $tituloVentana
-    $script:ui.lblTitulo.Text = TextoSeguro $tx 'titulo' 'SnetForever'
-    $ver = if ($datos.version) { "v$($datos.version)" } else { '' }
-    $script:ui.lblVersion.Text = $ver
-    $script:ui.lblVersion.Location = New-Object System.Drawing.Point(($script:ui.lblTitulo.Right + 8), 20)
+    # Band 1: Header
+    $v.Title = TextoSeguro $tx 'ventanaTitulo' 'SnetForever'
+    $script:ui.lblMiga.Text = TextoSeguro $tx 'miga' 'SnetForever / Motores de IA'
+    $script:ui.lblTitulo.Text = TextoSeguro $tx 'tituloPagina' (TextoSeguro $tx 'titulo' 'Configurar motores')
+    $script:ui.lblVersion.Text = if ($datos.version) { "v$($datos.version)" } else { '' }
 
     if ($null -ne $datos.juego) {
-      $script:ui.lblJuegoPill.Text = TextoSeguro $datos.juego 'texto' ''
+      $txtJuego = TextoSeguro $datos.juego 'texto' ''
+      $script:ui.lblJuegoPill.Text = $txtJuego
       $estJuego = [string]$datos.juego.estado
-      $script:ui.lblJuegoPill.BackColor = if ($estJuego -eq 'ok') { $script:PALETA.pillOk } elseif ($estJuego -eq 'aviso') { $script:PALETA.pillWarn } else { $script:PALETA.pillIdle }
-      $script:ui.lblJuegoPill.Visible = ($script:ui.lblJuegoPill.Text -ne '')
-      $script:ui.lblJuegoPill.Location = New-Object System.Drawing.Point(($script:ui.lblVersion.Right + 10), 18)
+      AplicarEstiloPill $script:ui.pillJuegoBorder $script:ui.lblJuegoPill $estJuego
+      $script:ui.pillJuegoBorder.Visibility = if ($txtJuego -ne '') { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed }
     }
 
     $script:ui.lblIdioma.Text = TextoSeguro $tx 'idioma' 'Idioma:'
@@ -855,108 +1450,133 @@ function Aplicar-EstadoVentana($datos) {
       (TextoSeguro $tx 'idiomaEn' 'English')
     )
     $script:ui.cmbIdioma.Items.Clear()
-    [void]$script:ui.cmbIdioma.Items.AddRange($opcIdioma)
+    foreach ($it in $opcIdioma) { [void]$script:ui.cmbIdioma.Items.Add([string]$it) }
     $idxIdioma = [Array]::IndexOf($script:CODIGOS_IDIOMA, [string]$datos.idioma)
     if ($idxIdioma -lt 0) { $idxIdioma = 0 }
     $script:ui.cmbIdioma.SelectedIndex = $idxIdioma
 
-    # Active engine bar
-    $script:ui.lblMotorActivo.Text = TextoSeguro $tx 'motorActivo' 'Motor activo'
-    $opcMotor = @(
-      (TextoSeguro $tx 'motorAuto' 'Auto'),
-      (TextoSeguro $tx 'motorAgy' 'AGY (Antigravity)'),
-      (TextoSeguro $tx 'motorT3' 'T3 Code'),
-      (TextoSeguro $tx 'motorClaude' 'Claude Code'),
-      (TextoSeguro $tx 'motorCodex' 'ChatGPT (Codex)')
-    )
-    $script:ui.cmbMotor.Items.Clear()
-    [void]$script:ui.cmbMotor.Items.AddRange($opcMotor)
-    $idxMotor = [Array]::IndexOf($script:CODIGOS_MOTOR, [string]$datos.motorElegido)
-    if ($idxMotor -lt 0) { $idxMotor = 0 }
-    $script:ui.cmbMotor.SelectedIndex = $idxMotor
-
     $comprobando = ($datos.comprobando -eq $true)
     $probando = ($datos.probando -eq $true)
     $vinculandoT3 = ($datos.vinculandoT3 -eq $true)
-    $script:ui.btnComprobar.Text = if ($comprobando) { TextoSeguro $tx 'comprobandoBtn' 'Comprobando...' } else { TextoSeguro $tx 'comprobarBtn' 'Comprobar motores' }
-    $script:ui.btnComprobar.Enabled = (-not $comprobando)
-    $script:ui.btnProbar.Text = if ($probando) { TextoSeguro $tx 'probandoBtn' 'Probando...' } else { TextoSeguro $tx 'probarBtn' 'Probar respuesta IA' }
-    $script:ui.btnProbar.Enabled = (-not $probando)
+    $script:ui.btnComprobar.Content = if ($comprobando) { TextoSeguro $tx 'comprobandoBtn' 'Comprobando...' } else { TextoSeguro $tx 'comprobarBtn' 'Comprobar motores' }
+    $script:ui.btnComprobar.IsEnabled = (-not $comprobando)
+    $script:ui.btnProbar.Content = if ($probando) { TextoSeguro $tx 'probandoBtn' 'Probando...' } else { TextoSeguro $tx 'probarBtn' 'Probar respuesta IA' }
+    $script:ui.btnProbar.IsEnabled = (-not $probando)
+    $script:ui.btnGuardar.Content = TextoSeguro $tx 'guardarBtn' 'Guardar cambios'
 
-    # Banner
+    # Band 2: Active engine segmented pill bar + inline banner
+    $script:ui.lblMotorActivo.Text = TextoSeguro $tx 'motorEnUso' (TextoSeguro $tx 'motorActivo' 'Motor en uso:')
+    $script:ui.btnMotorAuto.Content = TextoSeguro $tx 'motorAuto' 'Automatico'
+    $script:ui.btnMotorAgy.Content = TextoSeguro $tx 'motorAgyPill' 'AGY'
+    $script:ui.btnMotorT3.Content = TextoSeguro $tx 'motorT3' 'T3 Code'
+    $script:ui.btnMotorClaude.Content = TextoSeguro $tx 'motorClaude' 'Claude Code'
+    $script:ui.btnMotorCodex.Content = TextoSeguro $tx 'motorCodex' 'ChatGPT (Codex)'
+    ActualizarSegmentosMotor ([string]$datos.motorElegido)
+
     if ($null -ne $datos.banner -and [string]$datos.banner.texto -ne '') {
-      $script:ui.lblBanner.Text = [string]$datos.banner.texto
+      $bTxt = [string]$datos.banner.texto
+      $script:ui.lblBanner.Text = $bTxt
+      $script:ui.pnlBanner.ToolTip = $bTxt
       switch ([string]$datos.banner.tipo) {
-        'ok' { $script:ui.pnlBanner.BackColor = $script:PALETA.bannerOkBg; $script:ui.lblBanner.ForeColor = $script:PALETA.bannerOkFg }
-        'aviso' { $script:ui.pnlBanner.BackColor = $script:PALETA.bannerWarnBg; $script:ui.lblBanner.ForeColor = $script:PALETA.bannerWarnFg }
-        'error' { $script:ui.pnlBanner.BackColor = $script:PALETA.bannerErrBg; $script:ui.lblBanner.ForeColor = $script:PALETA.bannerErrFg }
-        default { $script:ui.pnlBanner.BackColor = $script:PALETA.bannerInfoBg; $script:ui.lblBanner.ForeColor = $script:PALETA.bannerInfoFg }
+        'ok' {
+          $script:ui.pnlBanner.Background = $script:BRUSH.pillOkBg
+          $script:ui.pnlBanner.BorderBrush = $script:BRUSH.pillOkBorder
+          $script:ui.lblBanner.Foreground = $script:BRUSH.pillOkFg
+        }
+        'aviso' {
+          $script:ui.pnlBanner.Background = $script:BRUSH.pillWarnBg
+          $script:ui.pnlBanner.BorderBrush = $script:BRUSH.pillWarnBorder
+          $script:ui.lblBanner.Foreground = $script:BRUSH.pillWarnFg
+        }
+        'error' {
+          $script:ui.pnlBanner.Background = $script:BRUSH.bannerErrBg
+          $script:ui.pnlBanner.BorderBrush = $script:BRUSH.bannerErrBorder
+          $script:ui.lblBanner.Foreground = $script:BRUSH.bannerErrFg
+        }
+        default {
+          $script:ui.pnlBanner.Background = $script:BRUSH.bannerInfoBg
+          $script:ui.pnlBanner.BorderBrush = $script:BRUSH.bannerInfoBorder
+          $script:ui.lblBanner.Foreground = $script:BRUSH.bannerInfoFg
+        }
       }
-      $script:ui.pnlBanner.Visible = $true
-      $script:ui.cardActivo.Height = 136
+      $script:ui.pnlBanner.Visibility = [System.Windows.Visibility]::Visible
     } else {
       $script:ui.lblBanner.Text = ''
-      $script:ui.pnlBanner.Visible = $false
-      $script:ui.cardActivo.Height = 82
+      $script:ui.pnlBanner.ToolTip = $null
+      $script:ui.pnlBanner.Visibility = [System.Windows.Visibility]::Collapsed
     }
 
-    # Engine card labels
+    # Band 3: 2 x 2 Engine card labels & badges
     $script:ui.lblAgyTitulo.Text = TextoSeguro $tx 'motorAgy' 'AGY (Antigravity)'
     $script:ui.lblT3Titulo.Text = TextoSeguro $tx 'motorT3' 'T3 Code'
     $script:ui.lblClaudeTitulo.Text = TextoSeguro $tx 'motorClaude' 'Claude Code'
     $script:ui.lblCodexTitulo.Text = TextoSeguro $tx 'motorCodex' 'ChatGPT (Codex)'
 
-    $lblRutaTexto = TextoSeguro $tx 'campoRuta' 'Ruta ejecutable (opcional)'
-    $script:ui.lblAgyRuta.Text = $lblRutaTexto
-    $script:ui.lblT3Ruta.Text = $lblRutaTexto
-    $script:ui.lblClaudeRuta.Text = $lblRutaTexto
-    $script:ui.lblCodexRuta.Text = $lblRutaTexto
-    $script:ui.lblAgyModelo.Text = TextoSeguro $tx 'campoModeloAgy' 'Modelo por defecto (opcional)'
-    $script:ui.lblT3BaseDir.Text = TextoSeguro $tx 'campoBaseDirT3' 'Carpeta base (~/.t3)'
-    $script:ui.lblT3Proyecto.Text = TextoSeguro $tx 'campoProyectoT3' 'Proyecto (SnetForever)'
+    $lblRutaCorto = TextoSeguro $tx 'campoRutaCorto' (TextoSeguro $tx 'campoRuta' 'Ruta del ejecutable (opcional)')
+    $script:ui.lblAgyRuta.Text = $lblRutaCorto
+    $script:ui.lblClaudeRuta.Text = $lblRutaCorto
+    $script:ui.lblCodexRuta.Text = $lblRutaCorto
+
+    $script:ui.lblAgyModelo.Text = TextoSeguro $tx 'campoModelo' (TextoSeguro $tx 'campoModeloAgy' 'Modelo')
+    $script:ui.lblClaudeModelo.Text = TextoSeguro $tx 'campoModeloClaude' 'Modelo'
+    $script:ui.lblCodexModelo.Text = TextoSeguro $tx 'campoModeloCodex' 'Modelo'
+
     $script:ui.lblT3Proveedor.Text = TextoSeguro $tx 'campoProveedorT3' 'Suscripcion habilitada'
     $script:ui.lblT3Modelo.Text = TextoSeguro $tx 'campoModeloT3' 'Modelo disponible'
-    $script:ui.btnVincularT3.Text = if ($vinculandoT3) { TextoSeguro $tx 'vinculandoT3Btn' 'Vinculando...' } else { TextoSeguro $tx 'vincularT3Btn' 'Vincular T3 Code' }
-    $script:ui.btnVincularT3.Enabled = (-not $vinculandoT3)
+    $script:ui.lblT3BaseDir.Text = TextoSeguro $tx 'campoBaseDirT3Corto' (TextoSeguro $tx 'campoBaseDirT3' 'Carpeta base (~/.t3)')
+    $script:ui.lblT3Proyecto.Text = TextoSeguro $tx 'campoProyectoT3Corto' (TextoSeguro $tx 'campoProyectoT3' 'Proyecto (opc.)')
+    $script:ui.lblT3Ruta.Text = TextoSeguro $tx 'campoRutaT3Corto' 'Ruta t3 (opc.)'
+    $script:ui.btnVincularT3.Content = if ($vinculandoT3) { TextoSeguro $tx 'vinculandoT3Btn' 'Vinculando...' } else { TextoSeguro $tx 'vincularT3Btn' 'Vincular T3 Code' }
+    $script:ui.btnVincularT3.IsEnabled = (-not $vinculandoT3)
 
-    # Engine states & values
     $activo = [string]$datos.motorActivo
+    $etqActivo = TextoSeguro $tx 'activoInsignia' 'En uso'
     $estadosTx = if ($null -ne $tx -and $null -ne $tx.estados) { $tx.estados } else { $null }
     foreach ($k in $script:MOTORES_UI) {
       $info = if ($null -ne $datos.motores) { $datos.motores.$k } else { $null }
       $est = if ($null -ne $info -and $info.estado) { [string]$info.estado } else { 'desconocido' }
       $etiquetaEst = TextoSeguro $estadosTx $est $est
-      $pill = $script:ui.pills[$k]
-      $pill.Text = $etiquetaEst
-      $pill.BackColor = ColorEstadoPill $est
-      $pill.Location = New-Object System.Drawing.Point(($script:ui.titulosCard[$k].Right + 12), 11)
 
-      $verLbl = $script:ui.versiones[$k]
-      $verLbl.Text = if ($null -ne $info -and $info.version) { "v$($info.version)" } else { '' }
-      $verLbl.Location = New-Object System.Drawing.Point(($pill.Right + 10), 15)
+      $pillTxt = $script:ui.pills[$k]
+      $pillBdr = $script:ui.pillBorders[$k]
+      $pillTxt.Text = $etiquetaEst
+      AplicarEstiloPill $pillBdr $pillTxt $est
+
+      $script:ui.versiones[$k].Text = if ($null -ne $info -and $info.version) { "v$($info.version)" } else { '' }
 
       $hint = if ($null -ne $info -and $info.motivo) { [string]$info.motivo } else { '' }
       $script:ui.hints[$k].Text = $hint
+      $script:ui.hints[$k].ToolTip = if ($hint -ne '') { $hint } else { $null }
 
       $card = $script:ui.tarjetas[$k]
-      $bordeNuevo = if ($activo -eq $k) { $script:PALETA.accent } else { $script:PALETA.border }
-      if ($card.Tag -ne $bordeNuevo) {
-        $card.Tag = $bordeNuevo
-        $card.Invalidate()
+      $esActivo = ($activo -eq $k)
+      if ($esActivo) {
+        $card.BorderBrush = $script:BRUSH.accent
+        $card.BorderThickness = New-Object System.Windows.Thickness(1.5)
+        $script:ui.labelsActivo[$k].Text = $etqActivo
+        $script:ui.badgesActivo[$k].Visibility = [System.Windows.Visibility]::Visible
+      } else {
+        $card.BorderBrush = $script:BRUSH.border
+        $card.BorderThickness = New-Object System.Windows.Thickness(1)
+        $script:ui.badgesActivo[$k].Visibility = [System.Windows.Visibility]::Collapsed
       }
     }
 
     if ($null -ne $datos.motores) {
+      # AGY
       if ($null -ne $datos.motores.agy) {
         ActualizarTextBoxSeguro 'agy.ruta' $script:ui.txtAgyRuta ([string]$datos.motores.agy.ruta) $forzar
         $srvAgyMod = [string]$datos.motores.agy.modelo
         $antAgyMod = if ($script:valoresServidor.ContainsKey('agy.modelo')) { [string]$script:valoresServidor['agy.modelo'] } else { $null }
         $cambioAgyMod = ($antAgyMod -ne $srvAgyMod)
         $script:valoresServidor['agy.modelo'] = $srvAgyMod
-        $deseadoAgyMod = if ($forzar -or -not $script:uiInicializada -or ($cambioAgyMod -and -not $script:ui.cmbAgyModelo.Focused)) { $srvAgyMod } else { ResolverValorAgyModelo }
+        $deseadoAgyMod = if ($forzar -or -not $script:uiInicializada -or ($cambioAgyMod -and -not $script:ui.cmbAgyModelo.IsKeyboardFocusWithin)) { $srvAgyMod } else { ResolverValorAgyModelo }
         $catAgy = if ($null -ne $datos.motores.agy.catalogoModelos) { @($datos.motores.agy.catalogoModelos) } elseif ($null -ne $datos.motores.agy.modelos) { @($datos.motores.agy.modelos) } else { @() }
-        PoblarComboAgyModelos $catAgy $tx $deseadoAgyMod
+        $etqAgyAuto = TextoSeguro $tx 'modeloAgyAuto' 'Automatico (por defecto de AGY)'
+        $script:agyModeloIds = PoblarComboSimple $script:ui.cmbAgyModelo $catAgy $etqAgyAuto $deseadoAgyMod
       }
+
+      # T3 Code
       if ($null -ne $datos.motores.t3) {
         ActualizarTextBoxSeguro 't3.ruta' $script:ui.txtT3Ruta ([string]$datos.motores.t3.ruta) $forzar
         ActualizarTextBoxSeguro 't3.baseDir' $script:ui.txtT3BaseDir ([string]$datos.motores.t3.baseDir) $forzar
@@ -969,52 +1589,69 @@ function Aplicar-EstadoVentana($datos) {
         $antT3Prov = if ($script:valoresServidor.ContainsKey('t3.proveedor')) { [string]$script:valoresServidor['t3.proveedor'] } else { $null }
         $cambioT3Prov = ($antT3Prov -ne $srvT3Prov)
         $script:valoresServidor['t3.proveedor'] = $srvT3Prov
-        $deseadoT3Prov = if ($forzar -or -not $script:uiInicializada -or ($cambioT3Prov -and -not $script:ui.cmbT3Proveedor.Focused)) { $srvT3Prov } else { ResolverValorT3Proveedor }
+        $deseadoT3Prov = if ($forzar -or -not $script:uiInicializada -or ($cambioT3Prov -and -not $script:ui.cmbT3Proveedor.IsKeyboardFocusWithin)) { $srvT3Prov } else { ResolverValorT3Proveedor }
 
         $srvT3Mod = [string]$datos.motores.t3.modelo
         $antT3Mod = if ($script:valoresServidor.ContainsKey('t3.modelo')) { [string]$script:valoresServidor['t3.modelo'] } else { $null }
         $cambioT3Mod = ($antT3Mod -ne $srvT3Mod)
         $script:valoresServidor['t3.modelo'] = $srvT3Mod
         $actualT3Sel = ResolverValorT3Modelo
-        $deseadoT3Mod = if ($forzar -or -not $script:uiInicializada -or ($cambioT3Mod -and -not $script:ui.cmbT3Modelo.Focused)) { $srvT3Mod } else { [string]$actualT3Sel.modelo }
+        $deseadoT3Mod = if ($forzar -or -not $script:uiInicializada -or ($cambioT3Mod -and -not $script:ui.cmbT3Modelo.IsKeyboardFocusWithin)) { $srvT3Mod } else { [string]$actualT3Sel.modelo }
 
         PoblarComboT3Suscripciones $script:t3SuscripcionesDatos $tx $deseadoT3Prov
         PoblarComboT3Modelos $deseadoT3Prov $tx $deseadoT3Mod
       }
+
+      # Claude Code
       if ($null -ne $datos.motores.claude) {
         ActualizarTextBoxSeguro 'claude.ruta' $script:ui.txtClaudeRuta ([string]$datos.motores.claude.ruta) $forzar
+        $srvClaudeMod = [string]$datos.motores.claude.modelo
+        $antClaudeMod = if ($script:valoresServidor.ContainsKey('claude.modelo')) { [string]$script:valoresServidor['claude.modelo'] } else { $null }
+        $cambioClaudeMod = ($antClaudeMod -ne $srvClaudeMod)
+        $script:valoresServidor['claude.modelo'] = $srvClaudeMod
+        $deseadoClaudeMod = if ($forzar -or -not $script:uiInicializada -or ($cambioClaudeMod -and -not $script:ui.cmbClaudeModelo.IsKeyboardFocusWithin)) { $srvClaudeMod } else { ResolverValorClaudeModelo }
+        $catClaude = if ($null -ne $datos.motores.claude.catalogoModelos) { @($datos.motores.claude.catalogoModelos) } elseif ($null -ne $datos.motores.claude.modelos) { @($datos.motores.claude.modelos) } else { @() }
+        $etqClaudeAuto = TextoSeguro $tx 'modeloClaudeAuto' 'Automatico / Rapido (Haiku)'
+        $script:claudeModeloIds = PoblarComboSimple $script:ui.cmbClaudeModelo $catClaude $etqClaudeAuto $deseadoClaudeMod
       }
+
+      # ChatGPT (Codex)
       if ($null -ne $datos.motores.codex) {
         ActualizarTextBoxSeguro 'codex.ruta' $script:ui.txtCodexRuta ([string]$datos.motores.codex.ruta) $forzar
+        $srvCodexMod = [string]$datos.motores.codex.modelo
+        $antCodexMod = if ($script:valoresServidor.ContainsKey('codex.modelo')) { [string]$script:valoresServidor['codex.modelo'] } else { $null }
+        $cambioCodexMod = ($antCodexMod -ne $srvCodexMod)
+        $script:valoresServidor['codex.modelo'] = $srvCodexMod
+        $deseadoCodexMod = if ($forzar -or -not $script:uiInicializada -or ($cambioCodexMod -and -not $script:ui.cmbCodexModelo.IsKeyboardFocusWithin)) { $srvCodexMod } else { ResolverValorCodexModelo }
+        $catCodex = if ($null -ne $datos.motores.codex.catalogoModelos) { @($datos.motores.codex.catalogoModelos) } elseif ($null -ne $datos.motores.codex.modelos) { @($datos.motores.codex.modelos) } else { @() }
+        $etqCodexAuto = TextoSeguro $tx 'modeloCodexAuto' 'Automatico (por defecto de ChatGPT)'
+        $script:codexModeloIds = PoblarComboSimple $script:ui.cmbCodexModelo $catCodex $etqCodexAuto $deseadoCodexMod
       }
     }
 
-    # Save & General footer
-    $script:ui.btnGuardar.Text = TextoSeguro $tx 'guardarBtn' 'Guardar ajustes'
-    $script:ui.lblGuardarHint.Text = TextoSeguro $tx 'guardarHint' ''
-    $script:ui.lblGeneral.Text = TextoSeguro $tx 'generalTitulo' 'General'
-    $script:ui.chkInicio.Text = TextoSeguro $tx 'inicioWindows' 'Arrancar con Windows'
-    $script:ui.chkAutoAct.Text = TextoSeguro $tx 'autoActualizar' 'Actualizaciones automaticas'
-    $script:ui.chkInicio.Checked = ($datos.inicio -eq $true)
-    $script:ui.chkAutoAct.Checked = ($datos.autoActualizar -ne $false)
+    # Band 4: Footer
+    $script:ui.chkInicio.Content = TextoSeguro $tx 'inicioWindows' 'Arrancar con Windows'
+    $script:ui.chkAutoAct.Content = TextoSeguro $tx 'autoActualizar' 'Actualizaciones automaticas'
+    $script:ui.chkInicio.IsChecked = ($datos.inicio -eq $true)
+    $script:ui.chkAutoAct.IsChecked = ($datos.autoActualizar -ne $false)
 
-    $script:ui.btnDatos.Text = TextoSeguro $tx 'abrirDatos' 'Carpeta de datos'
-    $script:ui.btnGuias.Text = TextoSeguro $tx 'abrirGuias' 'Carpeta de guias'
-    $script:ui.btnRegistro.Text = TextoSeguro $tx 'abrirRegistro' 'Ver registro'
-    $script:ui.btnActualizar.Text = TextoSeguro $tx 'buscarActualizaciones' 'Buscar actualizaciones'
+    $script:ui.btnDatos.Content = TextoSeguro $tx 'abrirDatos' 'Carpeta de datos'
+    $script:ui.btnGuias.Content = TextoSeguro $tx 'abrirGuias' 'Carpeta de guias'
+    $script:ui.btnRegistro.Content = TextoSeguro $tx 'abrirRegistro' 'Ver registro'
+    $script:ui.btnActualizar.Content = TextoSeguro $tx 'buscarActualizaciones' 'Buscar actualizaciones'
 
     $tips = if ($null -ne $tx -and $null -ne $tx.tooltips) { $tx.tooltips } else { $null }
-    if ($null -ne $tips -and $null -ne $script:ui.tooltip) {
-      $script:ui.tooltip.SetToolTip($script:ui.cmbIdioma, (TextoSeguro $tips 'idioma' ''))
-      $script:ui.tooltip.SetToolTip($script:ui.cmbMotor, (TextoSeguro $tips 'motor' ''))
-      $script:ui.tooltip.SetToolTip($script:ui.btnComprobar, (TextoSeguro $tips 'comprobar' ''))
-      $script:ui.tooltip.SetToolTip($script:ui.btnProbar, (TextoSeguro $tips 'probar' ''))
-      $script:ui.tooltip.SetToolTip($script:ui.btnVincularT3, (TextoSeguro $tips 'vincularT3' ''))
-      $script:ui.tooltip.SetToolTip($script:ui.btnGuardar, (TextoSeguro $tips 'guardar' ''))
+    if ($null -ne $tips) {
+      $script:ui.cmbIdioma.ToolTip = TextoSeguro $tips 'idioma' ''
+      $tipMotor = TextoSeguro $tips 'motor' ''
+      foreach ($k in $script:CODIGOS_MOTOR) { $script:ui.segMotores[$k].ToolTip = $tipMotor }
+      $script:ui.btnComprobar.ToolTip = TextoSeguro $tips 'comprobar' ''
+      $script:ui.btnProbar.ToolTip = TextoSeguro $tips 'probar' ''
+      $script:ui.btnVincularT3.ToolTip = TextoSeguro $tips 'vincularT3' ''
+      $script:ui.btnGuardar.ToolTip = TextoSeguro $tips 'guardar' ''
     }
 
     $script:uiInicializada = $true
-    ReorganizarVentana
   } finally {
     $script:actualizandoUi = $false
   }
@@ -1023,10 +1660,14 @@ function Aplicar-EstadoVentana($datos) {
 function Aplicar-AccionPruebaVentana($m) {
   $null = Inicializar-VentanaConfig
   switch ([string]$m.accion) {
+    'seleccionar_motor' {
+      ActualizarSegmentosMotor ([string]$m.valor)
+    }
     'seleccionar_agy_modelo' {
       $i = [int]$m.indice
       if ($i -ge 0 -and $i -lt $script:ui.cmbAgyModelo.Items.Count) {
         $script:ui.cmbAgyModelo.SelectedIndex = $i
+        $script:ui.cmbAgyModelo.Text = [string]$script:ui.cmbAgyModelo.Items[$i]
       }
     }
     'seleccionar_t3_sub' {
@@ -1039,6 +1680,21 @@ function Aplicar-AccionPruebaVentana($m) {
       $i = [int]$m.indice
       if ($i -ge 0 -and $i -lt $script:ui.cmbT3Modelo.Items.Count) {
         $script:ui.cmbT3Modelo.SelectedIndex = $i
+        $script:ui.cmbT3Modelo.Text = [string]$script:ui.cmbT3Modelo.Items[$i]
+      }
+    }
+    'seleccionar_claude_modelo' {
+      $i = [int]$m.indice
+      if ($i -ge 0 -and $i -lt $script:ui.cmbClaudeModelo.Items.Count) {
+        $script:ui.cmbClaudeModelo.SelectedIndex = $i
+        $script:ui.cmbClaudeModelo.Text = [string]$script:ui.cmbClaudeModelo.Items[$i]
+      }
+    }
+    'seleccionar_codex_modelo' {
+      $i = [int]$m.indice
+      if ($i -ge 0 -and $i -lt $script:ui.cmbCodexModelo.Items.Count) {
+        $script:ui.cmbCodexModelo.SelectedIndex = $i
+        $script:ui.cmbCodexModelo.Text = [string]$script:ui.cmbCodexModelo.Items[$i]
       }
     }
   }
@@ -1047,39 +1703,59 @@ function Aplicar-AccionPruebaVentana($m) {
 function Resumen-VentanaPrueba {
   $v = Inicializar-VentanaConfig
   $t3Sel = ResolverValorT3Modelo
+  $segActivo = $script:ui.segMotores[$script:motorElegidoCodigo]
+  $motorTexto = if ($null -ne $segActivo) { [string]$segActivo.Content } else { '' }
   return @{
     t = 'ventana_lista'
-    titulo = [string]$v.Text
+    wpf = ($v -is [System.Windows.Window])
+    sinScroll = (-not (TieneScrollPrincipal $script:ui.RootGrid))
+    titulo = [string]$v.Title
+    miga = [string]$script:ui.lblMiga.Text
+    juego = [string]$script:ui.lblJuegoPill.Text
     idioma = [string]$script:ui.cmbIdioma.SelectedItem
-    motor = [string]$script:ui.cmbMotor.SelectedItem
-    comprobar = [string]$script:ui.btnComprobar.Text
-    probar = [string]$script:ui.btnProbar.Text
-    guardar = [string]$script:ui.btnGuardar.Text
-    vincularT3 = [string]$script:ui.btnVincularT3.Text
+    motor = $motorTexto
+    motorCodigo = [string]$script:motorElegidoCodigo
+    comprobar = [string]$script:ui.btnComprobar.Content
+    probar = [string]$script:ui.btnProbar.Content
+    guardar = [string]$script:ui.btnGuardar.Content
+    vincularT3 = [string]$script:ui.btnVincularT3.Content
     banner = [string]$script:ui.lblBanner.Text
-    inicio = [bool]$script:ui.chkInicio.Checked
-    autoActualizar = [bool]$script:ui.chkAutoAct.Checked
+    inicio = ($script:ui.chkInicio.IsChecked -eq $true)
+    autoActualizar = ($script:ui.chkAutoAct.IsChecked -eq $true)
     estados = @{
       agy = [string]$script:ui.pillAgy.Text
       t3 = [string]$script:ui.pillT3.Text
       claude = [string]$script:ui.pillClaude.Text
       codex = [string]$script:ui.pillCodex.Text
     }
+    activos = @{
+      agy = ($script:ui.badgeAgyActivo.Visibility -eq [System.Windows.Visibility]::Visible)
+      t3 = ($script:ui.badgeT3Activo.Visibility -eq [System.Windows.Visibility]::Visible)
+      claude = ($script:ui.badgeClaudeActivo.Visibility -eq [System.Windows.Visibility]::Visible)
+      codex = ($script:ui.badgeCodexActivo.Visibility -eq [System.Windows.Visibility]::Visible)
+    }
     hints = @{
       agy = [string]$script:ui.lblAgyHint.Text
       t3 = [string]$script:ui.lblT3Hint.Text
+      claude = [string]$script:ui.lblClaudeHint.Text
+      codex = [string]$script:ui.lblCodexHint.Text
     }
     colores = @{
-      agy = [System.Drawing.ColorTranslator]::ToHtml($script:ui.pillAgy.BackColor)
-      t3 = [System.Drawing.ColorTranslator]::ToHtml($script:ui.pillT3.BackColor)
-      claude = [System.Drawing.ColorTranslator]::ToHtml($script:ui.pillClaude.BackColor)
-      codex = [System.Drawing.ColorTranslator]::ToHtml($script:ui.pillCodex.BackColor)
+      agy = ColorHexDeBrocha $script:ui.pillAgyBorder.Background
+      t3 = ColorHexDeBrocha $script:ui.pillT3Border.Background
+      claude = ColorHexDeBrocha $script:ui.pillClaudeBorder.Background
+      codex = ColorHexDeBrocha $script:ui.pillCodexBorder.Background
     }
     campos = @{
       agyRuta = [string]$script:ui.txtAgyRuta.Text
       agyModelo = [string](ResolverValorAgyModelo)
       t3BaseDir = [string]$script:ui.txtT3BaseDir.Text
       t3Proyecto = [string]$script:ui.txtT3Proyecto.Text
+      t3Ruta = [string]$script:ui.txtT3Ruta.Text
+      claudeRuta = [string]$script:ui.txtClaudeRuta.Text
+      claudeModelo = [string](ResolverValorClaudeModelo)
+      codexRuta = [string]$script:ui.txtCodexRuta.Text
+      codexModelo = [string](ResolverValorCodexModelo)
     }
     combos = @{
       agyModeloTexto = [string]$script:ui.cmbAgyModelo.Text
@@ -1090,6 +1766,10 @@ function Resumen-VentanaPrueba {
       t3Modelo = [string]$t3Sel.modelo
       t3ModeloTexto = [string]$script:ui.cmbT3Modelo.Text
       t3Modelos = @($script:ui.cmbT3Modelo.Items | ForEach-Object { [string]$_ })
+      claudeModeloTexto = [string]$script:ui.cmbClaudeModelo.Text
+      claudeModelos = @($script:ui.cmbClaudeModelo.Items | ForEach-Object { [string]$_ })
+      codexModeloTexto = [string]$script:ui.cmbCodexModelo.Text
+      codexModelos = @($script:ui.cmbCodexModelo.Items | ForEach-Object { [string]$_ })
     }
     configRecogida = RecogerConfigMotores
   }
@@ -1100,7 +1780,6 @@ function Cerrar-VentanaConfig {
   if ($null -ne $script:ventana) {
     try {
       $script:ventana.Close()
-      $script:ventana.Dispose()
     } catch { }
     $script:ventana = $null
   }

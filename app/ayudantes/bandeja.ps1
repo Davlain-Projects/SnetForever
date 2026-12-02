@@ -1,4 +1,4 @@
-# Ayudante de la bandeja y ventana de ajustes de SnetForever. Solo es el icono, su menu y la ventana WinForms: la logica esta en JavaScript.
+# Ayudante de la bandeja y ventana de ajustes de SnetForever. Solo es el icono, su menu y la ventana WPF: la logica esta en JavaScript.
 #
 # Un NotifyIcon (el icono de SnetForever de app\recursos, normal, de aviso o de error segun el estado) con un menu contextual:
 #   "Configurar motores..." (en negrita, abre la ventana de ajustes; tambien clic izquierdo o doble clic en el icono),
@@ -89,7 +89,7 @@ function NuevoItem([string]$texto, [bool]$activo) {
   return $item
 }
 
-# Cargar ventana de configuracion en el mismo hilo STA de WinForms.
+# Cargar ventana WPF de configuracion en el mismo hilo STA de WinForms.
 . "$PSScriptRoot\ventana.ps1"
 
 function AbrirVentanaDesdeBandeja {

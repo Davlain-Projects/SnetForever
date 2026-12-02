@@ -1,4 +1,4 @@
-// Pruebas de la ventana de configuración (app/ayudantes/ventana.ps1) y su integración con bandeja.ps1.
+// Pruebas de la ventana WPF de configuración (app/ayudantes/ventana.ps1) y su integración con bandeja.ps1.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -38,8 +38,8 @@ function estadoUiEjemplo(idioma, extra = {}) {
     motores: {
       agy: { estado: 'ok', version: '1.5.20', motivo: T.ui.pistas.ok, ruta: 'C:\\tools\\agy.exe', modelo: 'gemini-3-pro' },
       t3: { estado: 'sin_vincular', version: '0.9.1', motivo: T.ui.pistas.sin_vincular, ruta: '', baseDir: '~/.t3', proyecto: 'C:\\snf\\trabajo', proveedor: '', modelo: '' },
-      claude: { estado: 'sin_sesion', version: '2.1.311', motivo: T.ui.pistas.sin_sesion, ruta: '' },
-      codex: { estado: 'sin_instalar', version: '', motivo: T.ui.pistas.sin_instalar, ruta: '' },
+      claude: { estado: 'sin_sesion', version: '2.1.311', motivo: T.ui.pistas.sin_sesion, ruta: '', modelo: '' },
+      codex: { estado: 'sin_instalar', version: '', motivo: T.ui.pistas.sin_instalar, ruta: '', modelo: '' },
     },
     textos: T.ui,
     ...extra,
@@ -55,21 +55,30 @@ test('ventana.ps1 y bandeja.ps1 son solo ASCII de 7 bits y cumplen todas las reg
   }
 });
 
-test('ventana.ps1 cancela UserClosing para ocultarse sin matar la app y usa paleta Forge Dark & Copper', () => {
+test('ventana.ps1 usa WPF nativo, cancela Closing para ocultarse, sin animaciones y con tokens Forge Dark & Copper', () => {
   const ps1 = readFileSync(SCRIPT_VENTANA, 'ascii');
-  assert.match(ps1, /CloseReason\]::UserClosing/);
+  assert.match(ps1, /PresentationFramework/);
+  assert.match(ps1, /PresentationCore/);
+  assert.match(ps1, /WindowsBase/);
+  assert.match(ps1, /WindowsFormsIntegration/);
+  assert.match(ps1, /ElementHost\]::EnableModelessKeyboardInterop/);
+  assert.match(ps1, /Add_Closing/);
   assert.match(ps1, /\$e\.Cancel = \$true/);
   assert.match(ps1, /\$sender\.Hide\(\)/);
   assert.match(ps1, /\$v\.Show\(\)/);
-  assert.match(ps1, /FormWindowState\]::Normal/);
   assert.match(ps1, /\$v\.Activate\(\)/);
-  assert.match(ps1, /\$v\.BringToFront\(\)/);
-  assert.match(ps1, /#18181B/);
-  assert.match(ps1, /#222227/);
-  assert.match(ps1, /#C87D4B/);
-  assert.match(ps1, /#2E7D32/);
-  assert.match(ps1, /#B45309/);
-  assert.match(ps1, /#52525B/);
+  assert.match(ps1, /\$v\.Topmost = \$true/);
+  assert.match(ps1, /\$v\.Topmost = \$false/);
+  assert.doesNotMatch(ps1, /Storyboard|DoubleAnimation|ColorAnimation/i);
+  assert.match(ps1, /#09090C/);
+  assert.match(ps1, /#16161B/);
+  assert.match(ps1, /#1F1F26/);
+  assert.match(ps1, /#2F2F38/);
+  assert.match(ps1, /#6A6A78/);
+  assert.match(ps1, /#E6AC72/);
+  assert.match(ps1, /#C97A40/);
+  assert.match(ps1, /#1A2E1D/);
+  assert.match(ps1, /#332614/);
 });
 
 test('bandeja.ps1 carga ventana.ps1 por dot-sourcing, abre la ventana con clic izquierdo y no tiene TATI', () => {
@@ -82,7 +91,7 @@ test('bandeja.ps1 carga ventana.ps1 por dot-sourcing, abre la ventana con clic i
   assert.doesNotMatch(ps1, /cerebro|complemento_tati|puenteTati/i);
 });
 
-test('ventana.ps1 -PruebaVentana aplica estado ES, colores de estado y campos de motores', { skip: process.platform !== 'win32' }, () => {
+test('ventana.ps1 -PruebaVentana aplica estado ES, layout WPF sin scroll, colores semanticos y campos de motores', { skip: process.platform !== 'win32' }, () => {
   const lineas = ejecutarPrueba([
     { t: 'motor', valor: 'agy' },
     { t: 'ui', datos: estadoUiEjemplo('es') },
@@ -96,9 +105,14 @@ test('ventana.ps1 -PruebaVentana aplica estado ES, colores de estado y campos de
 
   const v = lineas[2];
   assert.equal(v.t, 'ventana_lista');
+  assert.equal(v.wpf, true);
+  assert.equal(v.sinScroll, true);
   assert.equal(v.titulo, TEXTOS_APP.es.ui.ventanaTitulo);
+  assert.equal(v.miga, TEXTOS_APP.es.ui.miga);
+  assert.equal(v.juego, TEXTOS_APP.es.juego.listo);
   assert.equal(v.idioma, TEXTOS_APP.es.ui.idiomaEs);
   assert.equal(v.motor, TEXTOS_APP.es.ui.motorAuto);
+  assert.equal(v.motorCodigo, 'auto');
   assert.equal(v.comprobar, TEXTOS_APP.es.ui.comprobarBtn);
   assert.equal(v.probar, TEXTOS_APP.es.ui.probarBtn);
   assert.equal(v.guardar, TEXTOS_APP.es.ui.guardarBtn);
@@ -113,33 +127,40 @@ test('ventana.ps1 -PruebaVentana aplica estado ES, colores de estado y campos de
     claude: TEXTOS_APP.es.ui.estados.sin_sesion,
     codex: TEXTOS_APP.es.ui.estados.sin_instalar,
   });
+  assert.deepEqual(v.activos, {
+    agy: true,
+    t3: false,
+    claude: false,
+    codex: false,
+  });
   assert.deepEqual(v.colores, {
-    agy: '#2E7D32',
-    t3: '#B45309',
-    claude: '#B45309',
-    codex: '#52525B',
+    agy: '#1A2E1D',
+    t3: '#332614',
+    claude: '#332614',
+    codex: '#1F1F26',
   });
-  assert.deepEqual(v.campos, {
-    agyRuta: 'C:\\tools\\agy.exe',
-    agyModelo: 'gemini-3-pro',
-    t3BaseDir: '~/.t3',
-    t3Proyecto: 'C:\\snf\\trabajo',
-  });
+  assert.equal(v.campos.agyRuta, 'C:\\tools\\agy.exe');
+  assert.equal(v.campos.agyModelo, 'gemini-3-pro');
+  assert.equal(v.campos.t3BaseDir, '~/.t3');
+  assert.equal(v.campos.t3Proyecto, 'C:\\snf\\trabajo');
 });
 
 test('ventana.ps1 y bandeja.ps1 cambian en vivo de ES a EN sin reiniciar', { skip: process.platform !== 'win32' }, () => {
   const lineas = ejecutarPrueba([
     { t: 'ui', datos: estadoUiEjemplo('es') },
     { t: 'textos', menu: TEXTOS_APP.en.menu },
-    { t: 'ui', datos: estadoUiEjemplo('en', { motorElegido: 't3', inicio: false, autoActualizar: true }) },
+    { t: 'ui', datos: estadoUiEjemplo('en', { motorElegido: 't3', motorActivo: 't3', inicio: false, autoActualizar: true }) },
   ], TEXTOS_APP.es.menu);
 
   assert.equal(lineas[1].configurar, TEXTOS_APP.en.menu.configurarMotores);
   assert.equal(lineas[1].comprobar, TEXTOS_APP.en.menu.comprobar);
   const v = lineas[2];
+  assert.equal(v.sinScroll, true);
   assert.equal(v.titulo, TEXTOS_APP.en.ui.ventanaTitulo);
+  assert.equal(v.miga, TEXTOS_APP.en.ui.miga);
   assert.equal(v.idioma, TEXTOS_APP.en.ui.idiomaEn);
   assert.equal(v.motor, TEXTOS_APP.en.ui.motorT3);
+  assert.equal(v.motorCodigo, 't3');
   assert.equal(v.comprobar, TEXTOS_APP.en.ui.comprobarBtn);
   assert.equal(v.probar, TEXTOS_APP.en.ui.probarBtn);
   assert.equal(v.guardar, TEXTOS_APP.en.ui.guardarBtn);
@@ -148,9 +169,11 @@ test('ventana.ps1 y bandeja.ps1 cambian en vivo de ES a EN sin reiniciar', { ski
   assert.equal(v.autoActualizar, true);
   assert.equal(v.estados.agy, TEXTOS_APP.en.ui.estados.ok);
   assert.equal(v.estados.t3, TEXTOS_APP.en.ui.estados.sin_vincular);
+  assert.equal(v.activos.t3, true);
+  assert.equal(v.activos.agy, false);
 });
 
-test('ventana.ps1 puebla ComboBox de AGY, filtra en cascada Suscripción -> Modelo en T3 y recoge proveedor+modelo al guardar', { skip: process.platform !== 'win32' }, () => {
+test('ventana.ps1 puebla ComboBoxes de los 4 motores (AGY, T3 cascada, Claude, Codex) y recoge sus modelos al guardar', { skip: process.platform !== 'win32' }, () => {
   const subs = [
     {
       id: 'antigravity',
@@ -179,6 +202,14 @@ test('ventana.ps1 puebla ComboBox de AGY, filtra en cascada Suscripción -> Mode
     { id: 'gemini-4-neon-high', nombre: 'Gemini 4 Neon (High)' },
     { id: 'claude-sonnet-4-6', nombre: 'Claude Sonnet 4.6' },
   ];
+  const catClaude = [
+    { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+    { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+  ];
+  const catCodex = [
+    { id: 'gpt-6.2-sol', nombre: 'GPT-6.2 Sol' },
+    { id: 'gpt-6.2-astra', nombre: 'GPT-6.2 Astra' },
+  ];
 
   const baseUi = (idioma) => estadoUiEjemplo(idioma, {
     motores: {
@@ -204,18 +235,40 @@ test('ventana.ps1 puebla ComboBox de AGY, filtra en cascada Suscripción -> Mode
         suscripciones: subs,
         catalogoModelos: catT3,
       },
-      claude: { estado: 'sin_instalar', version: '', motivo: '', ruta: '' },
-      codex: { estado: 'sin_instalar', version: '', motivo: '', ruta: '' },
+      claude: {
+        estado: 'ok',
+        version: '2.1.311',
+        motivo: TEXTOS_APP[idioma].ui.pistas.ok,
+        ruta: 'C:\\tools\\claude.exe',
+        modelo: '',
+        modelos: catClaude.map((m) => m.id),
+        catalogoModelos: catClaude,
+      },
+      codex: {
+        estado: 'ok',
+        version: '0.45.0',
+        motivo: TEXTOS_APP[idioma].ui.pistas.ok,
+        ruta: 'C:\\tools\\codex.cmd',
+        modelo: '',
+        modelos: catCodex.map((m) => m.id),
+        catalogoModelos: catCodex,
+      },
     },
   });
 
-  // 1) Con suscripción Automática: elegir modelo del catálogo combinado fija proveedor y modelo al guardar
+  // 1) Seleccionar modelos en los 4 motores + motor segmentado
   const l1 = ejecutarPrueba([
     { t: 'ui', datos: baseUi('es') },
+    { t: 'prueba_ui', accion: 'seleccionar_motor', valor: 'claude' },
     { t: 'prueba_ui', accion: 'seleccionar_agy_modelo', indice: 1 },
     { t: 'prueba_ui', accion: 'seleccionar_t3_modelo', indice: 3 },
+    { t: 'prueba_ui', accion: 'seleccionar_claude_modelo', indice: 1 },
+    { t: 'prueba_ui', accion: 'seleccionar_codex_modelo', indice: 2 },
   ], TEXTOS_APP.es.menu);
   const v1 = l1[2];
+  assert.equal(v1.sinScroll, true);
+  assert.equal(v1.motorCodigo, 'claude');
+  assert.equal(v1.motor, TEXTOS_APP.es.ui.motorClaude);
   assert.deepEqual(v1.combos.agyModelos, [
     TEXTOS_APP.es.ui.modeloAgyAuto,
     'Gemini 4 Neon (High)',
@@ -233,9 +286,21 @@ test('ventana.ps1 puebla ComboBox de AGY, filtra en cascada Suscripción -> Mode
     'Antigravity · Gemini 4 Carbon',
     'Claude · Claude Opus 5.5',
   ]);
+  assert.deepEqual(v1.combos.claudeModelos, [
+    TEXTOS_APP.es.ui.modeloClaudeAuto,
+    'Claude Opus 5.5',
+    'Claude Sonnet 5.5',
+  ]);
+  assert.deepEqual(v1.combos.codexModelos, [
+    TEXTOS_APP.es.ui.modeloCodexAuto,
+    'GPT-6.2 Sol',
+    'GPT-6.2 Astra',
+  ]);
   assert.equal(v1.configRecogida.agy.modelo, 'gemini-4-neon-high');
   assert.equal(v1.configRecogida.t3.proveedor, 'claudeAgent');
   assert.equal(v1.configRecogida.t3.modelo, 'claude-opus-5-5');
+  assert.equal(v1.configRecogida.claude.modelo, 'claude-opus-5-5');
+  assert.equal(v1.configRecogida.codex.modelo, 'gpt-6.2-astra');
   assert.match(v1.hints.t3, /Suscripciones habilitadas: Antigravity, Claude/);
 
   // 2) Cambiar suscripción a Antigravity filtra cmbT3Modelo solo a sus modelos
@@ -253,13 +318,15 @@ test('ventana.ps1 puebla ComboBox de AGY, filtra en cascada Suscripción -> Mode
   assert.equal(v2.configRecogida.t3.proveedor, 'antigravity');
   assert.equal(v2.configRecogida.t3.modelo, 'gemini-4-carbon');
 
-  // 3) Cambio en vivo ES -> EN actualiza etiquetas de los ComboBox y la pista de T3
+  // 3) Cambio en vivo ES -> EN actualiza etiquetas de los 4 ComboBox y la pista de T3
   const l3 = ejecutarPrueba([
     { t: 'ui', datos: baseUi('es') },
     { t: 'ui', datos: baseUi('en') },
   ], TEXTOS_APP.es.menu);
   const v3 = l3[2];
   assert.equal(v3.combos.agyModelos[0], TEXTOS_APP.en.ui.modeloAgyAuto);
+  assert.equal(v3.combos.claudeModelos[0], TEXTOS_APP.en.ui.modeloClaudeAuto);
+  assert.equal(v3.combos.codexModelos[0], TEXTOS_APP.en.ui.modeloCodexAuto);
   assert.deepEqual(v3.combos.t3Suscripciones, [
     TEXTOS_APP.en.ui.t3SuscripcionAuto,
     'Antigravity (2 models)',
