@@ -481,12 +481,12 @@ function API.infoObjeto(idOEnlace)
   if not f then
     return nil
   end
-  local ok, nombre, _, calidad, nivel, _, _, _, apilado, equipa, _, precio = pcall(f, idOEnlace)
+  local ok, nombre, _, calidad, nivel, minNivel, _, _, apilado, equipa, _, precio = pcall(f, idOEnlace)
   nombre = ok and texto(nombre) or nil
   if not nombre then
     return nil
   end
-  return {nombre = nombre, ca = numero(calidad), nv = numero(nivel), h = texto(equipa),
+  return {nombre = nombre, ca = numero(calidad), nv = numero(nivel), req = numero(minNivel), h = texto(equipa),
     pv = numero(precio), apilado = numero(apilado)}
 end
 

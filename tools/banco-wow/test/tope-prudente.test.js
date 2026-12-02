@@ -25,8 +25,12 @@ function ponerRanura(dir, { normal = 100000, regional } = {}) {
   mkdirSync(carpeta, { recursive: true });
   writeFileSync(join(carpeta, `${nombre(i)}.toc`), `## Interface: 16001\n## LoadOnDemand: 1\n## Dependencies: SnetForever\n\np1.lua\n`);
   const filas = [2589, 2592, 4306].map((item) => `[${item}] = {98000, 400, ${normal}, 0, 0.6, 85, 0}`).join(', ');
+  const regTabla = regional === undefined ? ''
+    : typeof regional === 'object'
+      ? Object.entries(regional).map(([id, v]) => `[${id}] = ${v}`).join(', ')
+      : `[2589] = ${regional}`;
   const reg = regional === undefined ? ''
-    : `, regional = {[2589] = ${regional}}, regionalInfo = {casas = 3, desde = ${H * 3600 - 7200}, hora = ${H * 3600}}`;
+    : `, regional = {${regTabla}}, regionalInfo = {casas = 3, desde = ${H * 3600 - 7200}, hora = ${H * 3600}}`;
   writeFileSync(join(carpeta, 'p1.lua'), `SNF_PRECIOS = {v = 1, seq = 1, generado = ${H * 3600 + 1357}, region = "us", conocidas = {["Normal|Horde"] = 114},
   casas = {[114] = {${filas}}}, grupos = {}, nombres = {}, completo = true${reg}}
 `);
@@ -77,6 +81,25 @@ test('fórmula por debajo de los dos precios: no cambia', () => {
   const m = maquina({ normal: 100000, regional: 80000 });
   operacion(m, '65000c');
   assert.deepEqual(tope(m), [65000]);
+  sinErrores(m);
+});
+
+test('empate entre la fórmula y la referencia más baja: sin recorte', () => {
+  const mMercado = maquina({ normal: 100000 });
+  operacion(mMercado, '100000c');
+  assert.deepEqual(tope(mMercado), [100000]);
+  sinErrores(mMercado);
+
+  const mRegional = maquina({ normal: 100000, regional: 80000 });
+  operacion(mRegional, '80000c');
+  assert.deepEqual(tope(mRegional), [80000]);
+  sinErrores(mRegional);
+});
+
+test('empate entre mercado y regional por debajo de la fórmula: recorta a mercado', () => {
+  const m = maquina({ normal: 100000, regional: 100000 });
+  operacion(m, '200000c');
+  assert.deepEqual(tope(m), [100000, 'mercado']);
   sinErrores(m);
 });
 
@@ -212,6 +235,53 @@ test('sniper: el tooltip de la fila dice que el tope se recortó al precio de tu
   sinErrores(m);
 });
 
+test('sniper: recorte regional filtra lo que pasa del regional y enseña el motivo en el tooltip', () => {
+  const m = maquina({ normal: 100000, regional: { 2589: 80000, 2592: 80000 } });
+  sniperTelas(m, '200000c');
+  m.lua('BANCO.ponerSubasta({navegar = {{itemID = 2589, totalQuantity = 10, minPrice = 90000}, {itemID = 2592, totalQuantity = 10, minPrice = 80000}}, porPagina = 50})');
+  m.disparar('AUCTION_HOUSE_SHOW');
+  for (let i = 0; i < 400 && m.lua('return SnetForever.Escaneo.estado()') !== 'completo'; i++) m.avanzar(0.05);
+  const P = 'SnetForever.SubastaSniper.marcos';
+  m.lua('SnetForever.UIComercio.elegirPestana("sniper")');
+  m.lua(`${P}.grande:Click()`);
+  m.avanzar(0.6);
+  const h = hallazgos(m);
+  assert.deepEqual(h.map((x) => x.item), [2592]);
+  assert.equal(h[0].precio, 80000);
+  assert.equal(h[0].tope, 80000);
+  assert.equal(h[0].recorte, 'regional');
+  const iLino = m.lua(`(function() for i, f in ipairs(${P}.tabla.huecos) do
+    if f:IsShown() and f.celdas.objeto:GetText() == "Paño de lino" then return i end end end)()`);
+  assert.equal(iLino, undefined);
+  const iLana = m.lua(`(function() for i, f in ipairs(${P}.tabla.huecos) do
+    if f:IsShown() and f.celdas.objeto:GetText() == "Paño de lana" then return i end end end)()`);
+  assert.ok(iLana, 'la lana sale en la tabla');
+  m.lua(`${P}.tabla.huecos[${iLana}]:GetScript("OnEnter")(${P}.tabla.huecos[${iLana}])`);
+  const sinColores = (t) => (t || '').replace(/\|c[0-9a-fA-F]{8}/g, '').replace(/\|r/g, '');
+  const lineas = (m.lua('BANCO.lineasTooltip()') || []).map(sinColores);
+  const esperado = sinColores(m.lua('SnetForever.L.t("SUBASTA_SNIPER_TOPE_REGIONAL", SnetForever.Tema.dinero(80000))'));
+  assert.ok(lineas.includes(esperado), `tooltip: ${lineas}`);
+  sinErrores(m);
+});
+
+test('sniper: encender el tope prudente tras un hallazgo sobre mercado hace que vigente lo rechace antes de comprar', () => {
+  const m = maquina({ normal: 100000 });
+  m.lua('SnetForever.Ajustes.set("comercioPrudente", false)');
+  sniperTelas(m, '200000c');
+  vigilar(m, { 4306: 120000 }, ', objetos = {[4306] = {{quantity = 1, buyoutAmount = 120000}}}');
+  const h = hallazgos(m);
+  assert.deepEqual(h.map((x) => x.item), [4306]);
+  assert.equal(h[0].recorte, undefined);
+  assert.equal(m.lua(`return ${S}.vigente(4306, {itemID = 4306}, 120000, {operacion = "Telas", ruta = "Telas"})`), true);
+
+  m.lua('SnetForever.Ajustes.set("comercioPrudente", true)');
+  assert.equal(m.lua(`return ${S}.vigente(4306, {itemID = 4306}, 120000, {operacion = "Telas", ruta = "Telas"})`), false);
+  assert.equal(m.lua(`return ${S}.elegir(1)`), false);
+  assert.deepEqual(hallazgos(m), []);
+  assert.deepEqual(m.llamadas('C_AuctionHouse.PlaceBid'), []);
+  sinErrores(m);
+});
+
 // ---------- Compras (operaciones de compra por grupo) ----------
 
 const SHOP = 'SnetForever.GroupShopping';
@@ -244,6 +314,34 @@ test('compras: el tope baja al precio de tu casa y el tramo de 120 ya no se comp
   assert.equal(eligible[0].quantity, 4);
   assert.equal(eligible[0].threshold, 110);
   assert.equal(eligible[0].clip, 'mercado');
+  const tier120 = rows.find((r) => r.price === 120);
+  assert.ok(tier120, `falta la fila de 120c: ${JSON.stringify(rows)}`);
+  assert.equal(tier120.overLimit, true);
+  assert.equal(tier120.quantity, 0);
+  assert.equal(tier120.available, 9);
+  assert.equal(tier120.threshold, 110);
+  assert.equal(tier120.clip, 'mercado');
+  assert.deepEqual(rows.filter((r) => r.overLimit).map((r) => r.price), [120, 900]);
+  sinErrores(m);
+});
+
+test('compras: encender el tope prudente tras escanear deja la recomendación en 0 unidades', () => {
+  const m = maquina({ normal: 110 });
+  m.lua('SnetForever.Ajustes.set("comercioPrudente", false)');
+  const rows = comprasLino(m);
+  const eligible = rows.filter((r) => !r.overLimit);
+  assert.equal(eligible.length, 1, `filas: ${JSON.stringify(rows)}`);
+  assert.equal(eligible[0].price, 120);
+  assert.equal(eligible[0].quantity, 6);
+  const id = eligible[0].id;
+  assert.equal(m.lua(`return ${SHOP}.limit(${id}, 2589, 120)`), 6);
+
+  m.lua('SnetForever.Ajustes.set("comercioPrudente", true)');
+  assert.equal(m.lua(`return ${SHOP}.limit(${id}, 2589, 120)`), 0);
+  assert.deepEqual(m.lua(`return {${SHOP}.budget(${id}, 2589, 120)}`), [0]);
+  assert.equal(m.lua(`return ${SHOP}.allow(${id}, 2589, 1, 120)`), false);
+  assert.equal(m.lua(`return ${SHOP}.quoteWithinCap(${id}, 2589, 6, 640, 120)`), false);
+  assert.equal(m.lua(`return ${SHOP}.prepare(${id})`), false);
   sinErrores(m);
 });
 

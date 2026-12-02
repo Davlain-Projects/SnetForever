@@ -12,7 +12,7 @@
 --   Tintas (Dibujos.TINTAS): 1 negro, 2 rojo, 3 azul, 4 verde, 5 oro, 6 blanco. Grosores (Dibujos.GROSORES): 2, 3,5 y 6 px.
 --   Topes: 40 trazos por personaje en total (al pasar, se quitan los más viejos) y 20 puntos por trazo (se cortan).
 --
--- MENSAJE DE LA APP (encargo 2). Un registro de respuesta del buzón (t = "respuesta", también los de TATI) puede traer:
+-- MENSAJE DE LA APP (encargo 2). Un registro de respuesta del buzón (t = "respuesta") puede traer:
 --   dibujos = {TrazoApp, ...}           como mucho 40 (lo que pase de 40 se queda en los 40 más nuevos)
 --   dibujosReemplazar = true            opcional: antes de poner los nuevos se quitan todos los de la IA de antes
 --   TrazoApp = {mapa = uiMapID (entero > 0), tipo = "linea"|"flecha"|"circulo"|"marca",

@@ -52,13 +52,12 @@
 --                               vacía y suelta el foco; si no, una línea de sistema con el motivo (vacio, ocupado, grande,
 --                               sin_ranuras; «interno» ya lo cuenta el estado de error CHAT_FALLO_INTERNO).
 -- Chat.escribiendo() -> boolean   ¿está escribiendo el jugador? La entrada de esta ventana tiene el foco o hay una caja de
---                               chat del juego activa (ChatEdit_GetActiveWindow(), si el cliente la tiene). El latido de
---                               ia/latido.lua no sale mientras tanto.
+--                               chat del juego activa (ChatEdit_GetActiveWindow(), si el cliente la tiene).
 -- Chat.textoModelo(valor), Chat.textoMotor(), Chat.textoApp(), Chat.textoAvisoApp(), Chat.estadoIA()
 --                               textos que comparten la cabecera y el apartado «Chat con la IA» del panel (F4-11): el modelo
 --                               como «Rápido»/«Más listo» con el motor entre paréntesis si se conoce, «Motor: …», «App
 --                               conectada»/«App sin conexión» y el texto de P6 del estado de la IA (estadoApp().motor o
---                               .claude), en el idioma del addon (con el motor Codex, sus propios textos).
+--                               .claude), en el idioma del addon (con variantes por motor cuando las hay).
 -- Chat.marcos = {raiz, cabecera, emblema = {aro, disco, icono, retrato, aroRetrato}, titulo, subtitulo, app = {punto,
 --                texto}, cerrar, aviso = {texto, icono}, cajaMensajes, mensajes, barra = {arriba, abajo, carril,
 --                deslizador, pulgar}, marcador = {texto, cambiar, dejar}, propuesta = {texto, aceptar, descartar},
@@ -73,7 +72,6 @@
 --   SNF_IA_RESPUESTA(registro)  «IA: …» (también una tardía), la propuesta (Ruta.proponer), las marcas (Marcas.poner), la
 --                               guía (solo si Datos.guia(clave) existe) y el motor (SnetForeverPJ.ia.motor); con
 --                               textoRecortado o guiaIAQuitada, además, una línea de sistema que lo avisa.
---   SNF_IA_SIGUE, SNF_IA_CABECERA   repintan la línea de estado y el botón «Enviar» / «Parar» de un turno de TATI.
 --   SNF_IA_REGISTRO(registro)   el motor de cualquier registro del personaje.
 --   SNF_IA_AVISO(clave)         una línea de sistema; RANURAS_FALTAN, RANURAS_DESACTIVADAS y RANURAS_AGOTADAS, una vez por
 --                               tipo mientras no avance el buzón (F4-7: se emiten en cada intento de carga).
@@ -355,19 +353,29 @@ end
 -- Textos compartidos con el panel
 ---------------------------------------------------------------------------------------------------
 
--- «TATI» se llama igual en los dos idiomas (no va a textos/).
-local MOTOR_TATI = "TATI"
+local MOTORES = {
+  agy = "CHAT_MOTOR_AGY",
+  t3 = "CHAT_MOTOR_T3",
+  claude = "CHAT_MOTOR_CLAUDE",
+  codex = "CHAT_MOTOR_CODEX",
+}
+
+local SUFIJOS_MOTOR = {
+  agy = "_AGY",
+  t3 = "_T3",
+  codex = "_CODEX",
+}
 
 local function motor()
   local ia = guardadoIa()
   local m = ia and ia.motor
-  if m == "claude" or m == "codex" or m == "tati" then
+  if MOTORES[m] then
     return m
   end
   -- Aún sin ninguna respuesta con motor: el nombre del motor en uso que da la app (estado.motorNombre), si lo trae.
   local e = SNF.Buzon.estadoApp()
   local n = type(e) == "table" and e.motorNombre or nil
-  if n == "claude" or n == "codex" or n == "tati" then
+  if MOTORES[n] then
     return n
   end
   return nil
@@ -378,7 +386,7 @@ local function guardarMotor(registro)
   if type(m) ~= "string" or esSecreto(m) then
     return
   end
-  if (m == "claude" or m == "codex" or m == "tati") and guardadoIa() then
+  if MOTORES[m] and guardadoIa() then
     guardadoIa().motor = m
   end
 end
@@ -398,16 +406,17 @@ function Chat.textoModelo(valor)
     return L.t("MODELO_CON_MOTOR", base, modelo[2])
   elseif m == "codex" then
     return L.t("MODELO_CON_MOTOR", base, "Codex")
+  elseif m == "agy" then
+    return L.t("MODELO_CON_MOTOR", base, "AGY")
+  elseif m == "t3" then
+    return L.t("MODELO_CON_MOTOR", base, "T3 Code")
   end
-  -- Con TATI solo el nombre del modelo, sin «con …».
   return base
 end
 
 function Chat.textoMotor()
-  local m = motor()
-  local nombre = m == "claude" and L.t("CHAT_MOTOR_CLAUDE") or m == "codex" and L.t("CHAT_MOTOR_CODEX")
-    or m == "tati" and MOTOR_TATI or L.t("CHAT_MOTOR_NINGUNO")
-  return L.t("CHAT_MOTOR", nombre)
+  local clave = MOTORES[motor()] or "CHAT_MOTOR_NINGUNO"
+  return L.t("CHAT_MOTOR", L.t(clave))
 end
 
 function Chat.textoApp()
@@ -430,15 +439,16 @@ function Chat.estadoIA()
   return nil
 end
 
--- El texto de P6 de un tipo de error o de estado de la app (sin_sesion, limite…), en el idioma del addon: con el motor
--- Codex, su variante _CODEX si la hay. Un tipo sin texto propio (o raro) da el de «fallo», nunca el tipo en crudo.
+-- El texto de P6 de un tipo de error o de estado de la app (sin_sesion, limite…), en el idioma del addon: con la
+-- variante del motor (_AGY, _T3, _CODEX) si existe. Un tipo sin texto propio (o raro) da el de «fallo», nunca el tipo en crudo.
 local function textoDeTipo(tipo)
   if type(tipo) ~= "string" or esSecreto(tipo) or not string.find(tipo, "^[%l_]+$") then
     tipo = "fallo"
   end
   local clave = "CHAT_APP_" .. string.upper(tipo)
-  if motor() == "codex" and L.tablas.en[clave .. "_CODEX"] then
-    clave = clave .. "_CODEX"
+  local sufijo = SUFIJOS_MOTOR[motor()]
+  if sufijo and L.tablas.en[clave .. sufijo] then
+    clave = clave .. sufijo
   end
   if not L.tablas.en[clave] then
     clave = "CHAT_APP_FALLO"
@@ -1014,9 +1024,6 @@ local function pintarRecomendaciones(enviando)
   marcos.zonaFranja.pista:SetShown(n == 0 and not enviando)
 end
 
--- «Enviar» pasa a «Parar» con un turno de TATI en marcha: solo cambia el texto, sin animación ni color.
-local botonEsParar = false
-
 -- Estado del envío: la línea de estado, la entrada y lo que hay en el hueco de la franja.
 local function pintarEstado()
   local e = SNF.Envio.estado()
@@ -1024,10 +1031,6 @@ local function pintarEstado()
   if e.fase == "enviando" then
     local total = type(e.detalle) == "table" and tonumber(e.detalle.total) or nil
     texto = (total and total > 1) and L.t("CHAT_ENVIANDO", floor(total)) or L.t("CHAT_ENVIANDO_UNA")
-  elseif e.parando then
-    texto = L.t("CHAT_PARANDO")
-  elseif e.fase == "pensando" and e.sigue then
-    texto = L.t("CHAT_TATI_SIGUE", math.max(1, floor(e.sigue / 60)))
   elseif e.fase == "pensando" then
     texto = L.t("CHAT_PENSANDO")
   end
@@ -1042,14 +1045,7 @@ local function pintarEstado()
     entrada:Enable()
     marcos.cajaEntrada:SetAlpha(1)
   end
-  local puedeParar = SNF.Envio.puedeParar()
-  local esParar = puedeParar or e.parando == true
-  if esParar ~= botonEsParar then
-    botonEsParar = esParar
-    marcos.enviar.refrescar()
-    marcos.cajaEntrada:SetWidth(INTERIOR - marcos.enviar:GetWidth() - 4)
-  end
-  activar(marcos.enviar, not esperando or puedeParar)
+  activar(marcos.enviar, not esperando)
   marcos.pista:SetShown(entrada:GetText() == "" and not entrada:HasFocus())
   pintarRecomendaciones(e.fase == "enviando")
 end
@@ -1569,14 +1565,8 @@ local function crearPropuestas()
 end
 
 local function crearEntrada()
-  marcos.enviar = boton(raiz, function()
-    return botonEsParar and "CHAT_PARAR" or "CHAT_ENVIAR"
-  end, function()
-    if SNF.Envio.puedeParar() then
-      SNF.Envio.parar()
-    else
-      Chat.enviar(entrada:GetText())
-    end
+  marcos.enviar = boton(raiz, "CHAT_ENVIAR", function()
+    Chat.enviar(entrada:GetText())
   end, ALTO_ENTRADA)
   marcos.enviar:SetPoint("BOTTOMRIGHT", raiz, "BOTTOMRIGHT", -MARGEN, Y_ENTRADA)
 
@@ -1752,10 +1742,6 @@ function Chat.crear()
     SNF.Franja.anclar(marcos.zonaFranja, "TOPLEFT", 2, -2)
     SNF.Eventos.escuchar("BAG_UPDATE_DELAYED", pintar)
     pintar()
-    -- Con el chat cerrado no hay latidos (regla de interfaz): al abrirlo, uno, para que TATI sepa cómo va el personaje.
-    if SNF.Latido then
-      SNF.Latido.pedir("chat")
-    end
   end)
   raiz:SetScript("OnHide", function()
     if raiz.moviendo then
@@ -1811,8 +1797,6 @@ Eventos.escuchar("SNF_IA_ESTADO", function(fase, detalle, registro)
       end
     end
     sistema(texto, deApp)
-  elseif fase == "libre" and type(registro) == "table" and registro.tipo == "detenido" then
-    sistema(L.t("CHAT_PARADO")) -- lo ha parado el jugador: una línea normal, sin el estilo de error
   end
   if raiz then
     if raiz:IsVisible() then
@@ -1822,16 +1806,6 @@ Eventos.escuchar("SNF_IA_ESTADO", function(fase, detalle, registro)
     end
   end
 end)
-
--- Un turno largo: cambia el minuto de la barra o empieza a pararse. Una cabecera nueva puede traer el motor TATI, y con
--- él el botón de parar.
-local function repintarEstado()
-  if raiz then
-    pintarEstado()
-  end
-end
-Eventos.escuchar("SNF_IA_SIGUE", repintarEstado)
-Eventos.escuchar("SNF_IA_CABECERA", repintarEstado)
 
 -- Los dibujos de la IA se ponen solos (decisión del jugador: sin pedir aceptar) y lo dice una línea de sistema, con los
 -- textos de los trazos puestos, cortos (como mucho MAX_TEXTOS_DIBUJO, de MAX_BYTES_TEXTO_DIBUJO bytes cada uno; al

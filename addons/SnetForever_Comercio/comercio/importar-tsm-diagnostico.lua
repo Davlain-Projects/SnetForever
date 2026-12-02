@@ -3,12 +3,14 @@
 -- en lo guardado ni se calcula ningún precio: solo se clasifica lo que se va a copiar.
 --
 -- Cada fuente de precio que nombra una fórmula de TSM queda en una de tres clases:
---   equivalente  mismo precio de comerciante (vendorsell, vendorbuy), cuando el dato está disponible.
---   aproximada   se traduce a una estimación local de SnetForever con un significado distinto (dbmarket y dbregionmarketavg ->
---                snfmercado; dbhistorical y dbregionhistorical -> snfhistorico, que hoy lee el mismo valor que snfmercado;
---                dbminbuyout -> snfminimo con otra foto, y crafting con precios de material locales).
+--   equivalente  mismo precio de comerciante (vendorsell, vendorbuy) o propiedad del objeto del juego (itemquality,
+--                itemlevel, requiredlevel), cuando el dato está disponible.
+--   aproximada   se traduce a una estimación local de SnetForever con un significado distinto (dbmarket -> snfmercado;
+--                dbregionmarketavg -> snfregional(); dbhistorical y dbregionhistorical -> snfhistorico, que hoy lee el mismo
+--                valor que snfmercado; dbminbuyout -> snfminimo con otra foto; smartavgbuy -> snfcostemedio() con recibos
+--                verificados; y crafting con precios de material locales).
 --                La operación puede publicar o comprar a otro precio.
---   faltante     SnetForever no tiene la fuente (dbregionsaleavg, smartavgbuy, contabilidad, tasas regionales, nombres
+--   faltante     SnetForever no tiene la fuente (dbregionsaleavg, contabilidad de TSM, tasas regionales, nombres
 --                desconocidos), la fuente propia hace un ciclo o no se puede guardar, o la fórmula no se entiende. La fórmula se
 --                guarda tal cual, sale en rojo y la operación no actúa con ella.
 -- Las traducciones son las de Formulas.traducir y no cambian aquí: la compatibilidad con lo ya importado se conserva.
@@ -72,16 +74,16 @@ local CATALOGO = {
   dbregionsaleavg = {"faltante", "DBRegionSaleAvg", "dbregionsaleavg"},
   dbregionsalerate = {"faltante", "DBRegionSaleRate", "ventasregion"},
   dbregionsoldperday = {"faltante", "DBRegionSoldPerDay", "ventasregion"},
-  smartavgbuy = {"faltante", "SmartAvgBuy", "smartavgbuy"},
+  smartavgbuy = {"aproximada", "SmartAvgBuy", "smartavgbuy"},
   avgbuy = {"faltante", "AvgBuy", "contabilidad"},
   avgsell = {"faltante", "AvgSell", "contabilidad"},
   maxbuy = {"faltante", "MaxBuy", "contabilidad"},
   maxsell = {"faltante", "MaxSell", "contabilidad"},
   minbuy = {"faltante", "MinBuy", "contabilidad"},
   minsell = {"faltante", "MinSell", "contabilidad"},
-  itemquality = {"faltante", "ItemQuality", "propiedad"},
-  itemlevel = {"faltante", "ItemLevel", "propiedad"},
-  requiredlevel = {"faltante", "RequiredLevel", "propiedad"},
+  itemquality = {"equivalente", "ItemQuality", "propiedad"},
+  itemlevel = {"equivalente", "ItemLevel", "propiedad"},
+  requiredlevel = {"equivalente", "RequiredLevel", "propiedad"},
   destroy = {"faltante", "Destroy", "destroy"},
 }
 DiagnosticoTSM.CATALOGO = CATALOGO

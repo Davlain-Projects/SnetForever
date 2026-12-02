@@ -81,7 +81,7 @@ test('el diagnóstico separa equivalentes, estimaciones locales y fuentes que fa
     vendorsell: ['equivalente', undefined], dbminbuyout: ['aproximada', 'snfminimo'],
     dbmarket: ['aproximada', 'snfmercado'], dbregionmarketavg: ['aproximada', 'snfregional()'],
     dbhistorical: ['aproximada', 'snfhistorico'], dbregionsaleavg: ['faltante', undefined],
-    smartavgbuy: ['faltante', undefined],
+    smartavgbuy: ['aproximada', 'snfcostemedio()'],
   };
   for (const [nombre, [clase, traduce]] of Object.entries(esperadas)) {
     const f = buscarFuente(d, nombre);
@@ -103,11 +103,11 @@ test('el diagnóstico separa equivalentes, estimaciones locales y fuentes que fa
   assert.equal(buscarOp(d, 'subasta', 'Venta').estado, 'faltante');
   assert.equal(buscarOp(d, 'subasta', 'Venta').grupos, 0, 'no la usa ningún grupo');
   const compra = buscarOp(d, 'compras', 'Compra');
-  assert.equal(compra.estado, 'faltante');
+  assert.equal(compra.estado, 'aproximada');
   assert.equal(compra.conBase, true, 'la hereda todo desde el grupo base');
   assert.equal(compra.grupos, 5, 'el grupo base y los 4 grupos');
   assert.equal(compra.objetos, 8);
-  assert.deepEqual(buscarCampo(compra, 'precioMaximo').fuentes.map((f) => [f.nombre, f.clase]), [['smartavgbuy', 'faltante']]);
+  assert.deepEqual(buscarCampo(compra, 'precioMaximo').fuentes.map((f) => [f.nombre, f.clase]), [['smartavgbuy', 'aproximada']]);
   const taller = buscarOp(d, 'artesania', 'Taller');
   assert.equal(taller.estado, 'faltante');
   assert.deepEqual(buscarCampo(taller, 'valorFabricado').fuentes, [{ nombre: 'regional', clase: 'faltante', via: 'regional' }]);
@@ -137,10 +137,10 @@ test('el diagnóstico separa equivalentes, estimaciones locales y fuentes que fa
   assert.equal(buscarOp(d, 'correo', 'Correo'), undefined);
   assert.equal(buscarOp(d, 'almacen', 'Almacen'), undefined);
   assert.equal(d.cuentas.vinculosCortados, 1, 'el círculo CirculoA <-> CirculoB pierde un vínculo, como al escribir');
-  assert.deepEqual(d.cuentas.operaciones, { bien: 4, aproximada: 3, faltante: 4 });
-  assert.deepEqual(d.cuentas.activas, { bien: 2, aproximada: 3, faltante: 3 });
+  assert.deepEqual(d.cuentas.operaciones, { bien: 4, aproximada: 4, faltante: 3 });
+  assert.deepEqual(d.cuentas.activas, { bien: 2, aproximada: 4, faltante: 2 });
   // El orden: primero lo que no calculará y, dentro, lo más usado.
-  assert.deepEqual(d.operaciones.slice(0, 2).map((o) => o.nombre), ['Compra', 'Taller']);
+  assert.deepEqual(d.operaciones.slice(0, 2).map((o) => o.nombre), ['Taller', 'Vender']);
   assert.ok(!JSON.stringify(r).includes('Kurgath'), 'nada de otros jugadores en el resumen');
   sinErrores(m);
 });
@@ -163,7 +163,8 @@ test('la importación conserva las traducciones y una operación sin fuente indi
   assert.equal(m.lua(`SnetForever.Vender.precios(2589, "Directa") == nil`), true, 'sin precio regional, Directa no propone');
   assert.deepEqual(m.lua(`{SnetForever.Vender.precios(2589, "Venta") == nil, select(2, SnetForever.Vender.precios(2589, "Venta"))}`),
     [true, 'precioNormal', { c: 'fuente', a: 'dbregionsaleavg' }]);
-  assert.equal(m.lua(`(${F}.compilar(${O}.valor("compras", "Compra", "precioMaximo")))`), undefined);
+  assert.equal(m.lua(`${O}.valor("compras", "Compra", "precioMaximo")`), 'snfcostemedio()');
+  assert.equal(m.lua(`(${F}.compilar(${O}.valor("compras", "Compra", "precioMaximo"))) ~= nil`), true);
   assert.equal(m.lua(`(${F}.compilar(${O}.valor("sniper", "Caza", "precioMaximo"))) ~= nil`), true);
   // Lo que usa una fuente propia en círculo tampoco calcula.
   assert.equal(m.lua(`(${F}.compilar(${O}.valor("artesania", "Taller", "reponerMinimo")))`), undefined);
@@ -178,13 +179,13 @@ test('la vista previa enseña el diagnóstico entero y sin datos de otros jugado
   const caja = m.lua(`${G}.texto.caja:GetText()`);
   const lineas = caja.split('\n');
   assert.equal(lineas[0], 'Diagnóstico de precios');
-  assert.ok(lineas.includes('Operaciones: 4 sin diferencias, 3 actúan con estimaciones locales y 4 no calcularán (no actúan).'), caja);
+  assert.ok(lineas.includes('Operaciones: 4 sin diferencias, 4 actúan con estimaciones locales y 3 no calcularán (no actúan).'), caja);
   assert.match(caja, /• DBRegionMarketAvg → snfregional\(\), estimación local, en \d+ campos\. En TSM es la media de mercado de toda la región/);
   assert.match(caja, /• DBRegionSaleAvg, sin fuente, en \d+ campos\. En TSM es el precio medio de las ventas completadas/);
-  assert.match(caja, /• SmartAvgBuy, sin fuente, en 1 campos\. En TSM es lo que te costó de media/);
+  assert.match(caja, /• SmartAvgBuy → snfcostemedio\(\), estimación local, en 1 campos\. En TSM es lo que te costó de media.*recibos de compra verificados/);
   assert.match(caja, /• DBHistorical → snfhistorico, estimación local, en 1 campos\. .*snfhistorico, que sigue leyendo lo mismo que snfmercado .*snfhistoricodiario\(\): elígelo a mano/);
   assert.match(caja, /• «anillo1»: se usa a sí misma \(un círculo\): no calculará/);
-  assert.match(caja, /• Compras › Compra \(5 grupos, 8 objetos, con el Grupo Base\): no calculará/);
+  assert.match(caja, /• Compras › Compra \(5 grupos, 8 objetos, con el Grupo Base\): actúa con estimaciones locales/);
   assert.match(caja, /– Valor de mercado máximo: dbmarket \(estimación local\), la fórmula no se puede calcular/);
   assert.match(caja, /– Precio mínimo: vinculado a «Directa»: dbregionmarketavg \(estimación local\)/);
   assert.match(caja, /– Precio máximo: honda \(estimación local\) \(por la fuente propia «honda»\)/);
@@ -196,7 +197,7 @@ test('la vista previa enseña el diagnóstico entero y sin datos de otros jugado
   m.lua(`${G}.texto.botonImportar:Click("LeftButton")`);
   for (let i = 0; i < 2000 && m.lua(`${I}.estado().estado`) !== 'hecho'; i++) m.avanzar(0.05);
   assert.equal(m.lua(`${I}.estado().estado`), 'hecho');
-  assert.match(m.lua(`${G}.texto.caja:GetText()`), /Diagnóstico de precios \(Juntar\): 3 operaciones actúan con estimaciones locales y 4 no calcularán\./);
+  assert.match(m.lua(`${G}.texto.caja:GetText()`), /Diagnóstico de precios \(Juntar\): 4 operaciones actúan con estimaciones locales y 3 no calcularán\./);
   sinErrores(m);
 });
 
@@ -259,9 +260,20 @@ test('Formulas: palabras, traduccion, reservado y probar no cambian nada guardad
   assert.deepEqual(m.lua(`${F}.palabras("max(80% DBMarket, dbmarket(item:123), item:55, 1g 50s, first(Otra, vendorsell))")`),
     ['dbmarket', 'otra', 'vendorsell']);
   assert.equal(m.lua(`${F}.traduccion("DBRegionMarketAvg")`), 'snfregional()');
+  assert.equal(m.lua(`${F}.traduccion("SmartAvgBuy")`), 'snfcostemedio()');
   assert.equal(m.lua(`${F}.traduccion("dbregionsaleavg")`), undefined);
-  assert.deepEqual(m.lua('{SnetForever.DiagnosticoTSM.CATALOGO.itemquality[1], SnetForever.DiagnosticoTSM.CATALOGO.dbregionsaleavg[1], SnetForever.DiagnosticoTSM.CATALOGO.dbregionmarketavg[1]}'), ['faltante', 'faltante', 'aproximada']);
-  assert.deepEqual(m.lua(`{${F}.reservado("first"), ${F}.reservado("snfmercado"), ${F}.reservado("minprecio")}`), [true, true, false]);
+  assert.deepEqual(
+    m.lua(`{
+      SnetForever.DiagnosticoTSM.CATALOGO.itemquality[1],
+      SnetForever.DiagnosticoTSM.CATALOGO.itemlevel[1],
+      SnetForever.DiagnosticoTSM.CATALOGO.requiredlevel[1],
+      SnetForever.DiagnosticoTSM.CATALOGO.smartavgbuy[1],
+      SnetForever.DiagnosticoTSM.CATALOGO.dbregionsaleavg[1],
+      SnetForever.DiagnosticoTSM.CATALOGO.dbregionmarketavg[1]
+    }`),
+    ['equivalente', 'equivalente', 'equivalente', 'aproximada', 'faltante', 'aproximada'],
+  );
+  assert.deepEqual(m.lua(`{${F}.reservado("first"), ${F}.reservado("snfmercado"), ${F}.reservado("itemquality"), ${F}.reservado("itemlevel"), ${F}.reservado("requiredlevel"), ${F}.reservado("minprecio")}`), [true, true, true, true, true, false]);
   assert.deepEqual(m.lua(`{${F}.probar("a + 1", {a = "b", b = "a"})}`), [false, { c: 'ciclo', a: 'a' }]);
   assert.deepEqual(m.lua(`{${F}.probar("a + 1", {a = "2 * vendorsell"})}`), [true]);
   assert.equal(m.lua(`next(SnetForeverCuenta.comercio and SnetForeverCuenta.comercio.v2 and SnetForeverCuenta.comercio.v2.fuentes or {}) == nil`), true);
@@ -551,5 +563,26 @@ test('renamed cyclic imports follow the retained local minimum price', () => {
   for (const name of ['CirculoA','CirculoB']) {
     assert.equal(buscarCampo(buscarOp(report,'subasta',name),'precioMinimo').estado, 'faltante');
   }
+  sinErrores(m);
+});
+
+test('diagnosis preview classifies ItemQuality, ItemLevel and RequiredLevel as equivalent and shows updated reasons', () => {
+  const m = maquina(`
+    local ops = TradeSkillMasterDB["p@Default@userData@operations"].Sniper
+    ops.SoloProps = {belowPrice = "ifgte(ItemQuality, 1, ifgte(ItemLevel, RequiredLevel, 1g))", relationships = {}}
+  `);
+  const d = m.lua(`${I}.analizar()`).diagnostico;
+  assert.equal(buscarOp(d, 'sniper', 'SoloProps'), undefined, 'operation using only item properties is bien');
+  for (const nombre of ['itemquality', 'itemlevel', 'requiredlevel']) {
+    const f = buscarFuente(d, nombre);
+    assert.ok(f, nombre);
+    assert.equal(f.clase, 'equivalente', nombre);
+    assert.equal(f.traduce, undefined, nombre);
+  }
+  leerEnVentana(m);
+  const caja = ventana(m).caja;
+  assert.match(caja, /• ItemQuality, equivalente, en 1 campos\. Una propiedad del objeto .*caché de objetos del juego para objetos base/);
+  assert.match(caja, /• ItemLevel, equivalente, en 1 campos\./);
+  assert.match(caja, /• RequiredLevel, equivalente, en 1 campos\./);
   sinErrores(m);
 });

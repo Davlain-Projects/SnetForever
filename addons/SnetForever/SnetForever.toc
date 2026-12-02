@@ -66,7 +66,6 @@ ia\inventario.lua
 ia\diario.lua
 ia\subasta.lua
 ia\envio.lua
-ia\latido.lua
 ia\ruta.lua
 ia\marcas.lua
 ui\chat.lua
