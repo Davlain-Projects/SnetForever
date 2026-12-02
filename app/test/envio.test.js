@@ -151,7 +151,7 @@ test('ia.modelo admite niveles clásicos, auto y slugs reales; valores guardados
   const invalidos = ['', 'bad model!', 'a;b', 'a'.repeat(97)];
   for (const guardado of invalidos) {
     const m = nueva();
-    m.lua(`SnetForeverPJ.ia.modelo = ${JSON.stringify(guardado)}`);
+    m.lua(`SnetForever.Ajustes.set("ia.modelo", ${JSON.stringify(guardado)})`);
     enviar(m, 'hola');
     assert.equal(leerMensaje(m).mensaje.modelo, 'haiku', JSON.stringify(guardado));
     sinErrores(m);
