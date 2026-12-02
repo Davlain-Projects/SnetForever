@@ -1,38 +1,36 @@
-# Ayudante de la bandeja de SnetForever (tarea 20). Solo es el icono y su menu: la logica esta en JavaScript.
+# Ayudante de la bandeja y ventana de ajustes de SnetForever. Solo es el icono, su menu y la ventana WinForms: la logica esta en JavaScript.
 #
 # Un NotifyIcon (el icono de SnetForever de app\recursos, normal, de aviso o de error segun el estado) con un menu contextual:
-#   lineas de estado (desactivadas), "Comprobar Claude Code / Codex", el submenu "Motor" (Automatico, Claude Code,
-#   ChatGPT (Codex), con una marca en el elegido), "Abrir el registro", "Abrir la carpeta de datos",
+#   "Configurar motores..." (en negrita, abre la ventana de ajustes; tambien clic izquierdo o doble clic en el icono),
+#   lineas de estado (desactivadas), "Comprobar motores de IA", el submenu "Motor" (Automatico, AGY (Antigravity),
+#   T3 Code, Claude Code, ChatGPT (Codex), con una marca en el elegido), "Abrir el registro", "Abrir la carpeta de datos",
 #   "Abrir la carpeta de guias", "Anadir enlace (del portapapeles)", "Actualizar los enlaces" (biblioteca de guias),
-#   "Arrancar con Windows"
-#   (comercio, Task 8: con una marca si el acceso directo de la carpeta Inicio existe) y, desde la fase 5
-#   (F5 y F5-3), antes de "Salir": "Buscar actualizaciones", "Actualizacion: ..." (desactivada), el submenu
-#   "Enviar avisos de fallo (N)" (desactivado con N = 0: "Guardar en un archivo", "Copiar al portapapeles" y, en segundo
-#   lugar, "Abrir una incidencia en GitHub") y "Version 0.5.0" (desactivada).
-# Puente con TATI (S8): tras "Motor", el submenu "Cerebro" (IA de SnetForever, TATI, con una marca en el elegido) y
-#   "Preparar el complemento para TATI", OCULTOS hasta que la app mande cerebro con visible true (solo lo hace con
-#   puenteTati.activo en config.json). Ocultos no cuentan en entradas_listas.
-# Los textos del menu llegan en -Textos (JSON en UTF-8 y base64, de textos.mjs); lo que falte sale con el nombre de su clave.
-# Este archivo es solo ASCII (PowerShell 5.1 lee sin BOM como ANSI): nada de acentos aqui.
+#   "Arrancar con Windows" (con una marca si el acceso directo de la carpeta Inicio existe) y antes de "Salir":
+#   "Buscar actualizaciones", "Actualizacion: ..." (desactivada), el submenu "Enviar avisos de fallo (N)" (desactivado
+#   con N = 0: "Guardar en un archivo", "Copiar al portapapeles" y "Abrir una incidencia en GitHub") y "Version ..." (desactivada).
+# Los textos del menu llegan en -Textos (JSON en UTF-8 y base64, de textos.mjs) y se pueden actualizar en vivo con {"t":"textos","menu":{...}}.
+# Este archivo es solo ASCII de 7 bits (PowerShell 5.1 lee sin BOM como ANSI): nada de acentos aqui.
 #
 # Entrada (stdin, una linea JSON por mensaje; un Timer de WinForms de 200 ms mira un ReadLineAsync):
-#   {"t":"estado","texto","icono":"ok|aviso|error","lineas":[...hasta 3],"tooltip"}   texto = primera linea del menu;
+#   {"t":"estado","texto","icono":"ok|aviso|error","lineas":[...hasta 3],"tooltip"}   texto = primera linea de estado;
 #                                                      el tooltip no pasa de 63 caracteres (limite de Windows)
-#   {"t":"motor","valor":"auto|claude|codex"}          pone la marca del submenu "Motor"
+#   {"t":"motor","valor":"auto|agy|t3|claude|codex"}   pone la marca del submenu "Motor"
 #   {"t":"globo","titulo","texto"}                     un aviso de globo
-#   {"t":"entradas","actualizacion","avisos":N,"version"}  las entradas de la fase 5 (F5)
-#   {"t":"inicio","valor":true|false}               pone la marca de "Arrancar con Windows"
-#   {"t":"cerebro","visible":true|false,"valor":"snetforever|tati"}  ensena u oculta lo del puente con TATI y marca el cerebro
-#   {"t":"salir"}                                      quita el icono y termina (tambien al cerrarse stdin)
-# Salida (stdout): {"t":"listo"} y {"t":"menu","accion":"comprobar|motor|registro|carpeta|salir|actualizar|avisos|
-#   avisos_archivo|avisos_copiar|inicio|guias|enlace|enlaces|cerebro|complemento_tati"[,"valor"]}.
+#   {"t":"entradas","actualizacion","avisos":N,"version"}  las entradas de actualizaciones, avisos y version
+#   {"t":"inicio","valor":true|false}                  pone la marca de "Arrancar con Windows"
+#   {"t":"textos","menu":{...}}                        actualiza en vivo todos los textos del menu (cambio de idioma)
+#   {"t":"ui","datos":{...}}                           actualiza el estado y textos de la ventana de ajustes
+#   {"t":"abrir_ventana"}                              abre y enfoca la ventana de ajustes
+#   {"t":"salir"}                                      quita el icono, cierra la ventana y termina (tambien al cerrarse stdin)
+# Salida (stdout): {"t":"listo"}, {"t":"menu","accion":...[,"valor"]} y {"t":"ui","accion":...}.
 # Termina tambien cuando termina el proceso -PadrePid (se guarda su handle al empezar: un PID reutilizado no cuenta).
 # Con -Prueba: monta el menu (con el icono sin mostrar), aplica los mensajes de -PruebaMensajes (lineas JSON en UTF-8 y
-# base64, como los de stdin; solo para las pruebas), escribe {"t":"listo"} y {"t":"entradas_listas","n":<entradas del
-# menu, tambien las de los submenus, sin los separadores ni las ocultas del puente con TATI>} y sale con 0.
+# base64, como los de stdin; solo para las pruebas), escribe {"t":"listo"} y {"t":"entradas_listas","n":...} (y con
+# -PruebaVentana o un mensaje "ui", tambien {"t":"ventana_lista",...}) y sale con 0.
 param(
   [int]$PadrePid = 0,
   [switch]$Prueba,
+  [switch]$PruebaVentana,
   [string]$Textos = '',
   [string]$PruebaMensajes = ''
 )
@@ -42,12 +40,25 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 $T = @{
-  estado = 'estado'; comprobar = 'comprobar'; motor = 'motor'; automatico = 'auto'; claude = 'claude'; codex = 'codex'
+  configurarMotores = 'configurarMotores'
+  estado = 'estado'; comprobar = 'comprobar'; motor = 'motor'
+  automatico = 'auto'; agy = 'agy'; t3 = 't3'; claude = 'claude'; codex = 'codex'
+  motorAuto = ''; motorAgy = ''; motorT3 = ''; motorClaude = ''; motorCodex = ''
   registro = 'registro'; carpeta = 'carpeta'; inicio = 'inicio'; salir = 'salir'
   guias = 'guias'; enlace = 'enlace'; enlaces = 'enlaces'
   actualizar = 'actualizar'; actualizacion = 'actualizacion'; avisos = 'avisos (%n)'; avisosArchivo = 'avisosArchivo'
   avisosCopiar = 'avisosCopiar'; avisosIssue = 'avisosIssue'; version = 'version %v'
-  cerebro = 'cerebro'; cerebroSnetforever = 'snetforever'; cerebroTati = 'tati'; complementoTati = 'complementoTati'
+}
+
+function TextoMotorMenu([string]$v) {
+  switch ($v) {
+    'auto' { if ($T.motorAuto) { return $T.motorAuto } else { return $T.automatico } }
+    'agy' { if ($T.motorAgy) { return $T.motorAgy } else { return $T.agy } }
+    't3' { if ($T.motorT3) { return $T.motorT3 } else { return $T.t3 } }
+    'claude' { if ($T.motorClaude) { return $T.motorClaude } else { return $T.claude } }
+    'codex' { if ($T.motorCodex) { return $T.motorCodex } else { return $T.codex } }
+    default { return $v }
+  }
 }
 if ($Textos -ne '') {
   try {
@@ -65,7 +76,7 @@ $salida.NewLine = "`n"
 
 function Enviar([hashtable]$mensaje) {
   try {
-    $salida.WriteLine((ConvertTo-Json -InputObject $mensaje -Compress))
+    $salida.WriteLine((ConvertTo-Json -InputObject $mensaje -Compress -Depth 6))
   } catch {
     # la app ya no escucha
   }
@@ -78,9 +89,24 @@ function NuevoItem([string]$texto, [bool]$activo) {
   return $item
 }
 
+# Cargar ventana de configuracion en el mismo hilo STA de WinForms.
+. "$PSScriptRoot\ventana.ps1"
+
+function AbrirVentanaDesdeBandeja {
+  Mostrar-VentanaConfig
+  Enviar @{ t = 'menu'; accion = 'abrir_ventana' }
+}
+
 # ---------- el menu ----------
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
+
+$itemConfigurar = NuevoItem $T.configurarMotores $true
+$itemConfigurar.Font = New-Object System.Drawing.Font($itemConfigurar.Font, [System.Drawing.FontStyle]::Bold)
+$itemConfigurar.Add_Click({ AbrirVentanaDesdeBandeja })
+[void]$menu.Items.Add($itemConfigurar)
+[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+
 $itemEstado = NuevoItem $T.estado $false
 [void]$menu.Items.Add($itemEstado)
 $itemsLinea = @()
@@ -98,35 +124,14 @@ $itemComprobar.Add_Click({ Enviar @{ t = 'menu'; accion = 'comprobar' } })
 
 $itemMotor = NuevoItem $T.motor $true
 $marcas = @{}
-foreach ($v in @('auto', 'claude', 'codex')) {
-  $texto = if ($v -eq 'auto') { $T.automatico } elseif ($v -eq 'claude') { $T.claude } else { $T.codex }
-  $opcion = NuevoItem $texto $true
+foreach ($v in @('auto', 'agy', 't3', 'claude', 'codex')) {
+  $opcion = NuevoItem (TextoMotorMenu $v) $true
   $opcion.Tag = $v
   $opcion.Add_Click({ Enviar @{ t = 'menu'; accion = 'motor'; valor = [string]$args[0].Tag } })
   [void]$itemMotor.DropDownItems.Add($opcion)
   $marcas[$v] = $opcion
 }
 [void]$menu.Items.Add($itemMotor)
-
-# Puente con TATI (S8): ocultos hasta el mensaje cerebro con visible true. La app guarda el cerebro elegido y genera el
-# complemento; aqui solo se ensena y se pulsa.
-$itemCerebro = NuevoItem $T.cerebro $true
-$marcasCerebro = @{}
-foreach ($v in @('snetforever', 'tati')) {
-  $texto = if ($v -eq 'tati') { $T.cerebroTati } else { $T.cerebroSnetforever }
-  $opcion = NuevoItem $texto $true
-  $opcion.Tag = $v
-  $opcion.Add_Click({ Enviar @{ t = 'menu'; accion = 'cerebro'; valor = [string]$args[0].Tag } })
-  [void]$itemCerebro.DropDownItems.Add($opcion)
-  $marcasCerebro[$v] = $opcion
-}
-$itemCerebro.Visible = $false
-[void]$menu.Items.Add($itemCerebro)
-$itemComplemento = NuevoItem $T.complementoTati $true
-$itemComplemento.Add_Click({ Enviar @{ t = 'menu'; accion = 'complemento_tati' } })
-$itemComplemento.Visible = $false
-[void]$menu.Items.Add($itemComplemento)
-$itemsPuente = @($itemCerebro, $itemComplemento)
 
 $itemRegistro = NuevoItem $T.registro $true
 $itemRegistro.Add_Click({ Enviar @{ t = 'menu'; accion = 'registro' } })
@@ -150,18 +155,20 @@ $itemInicio.Add_Click({ Enviar @{ t = 'menu'; accion = 'inicio' } })
 [void]$menu.Items.Add($itemInicio)
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 
-# Fase 5 (F5 y F5-3): actualizaciones, avisos de fallo y version.
+# Actualizaciones, avisos de fallo y version.
 $itemActualizar = NuevoItem $T.actualizar $true
 $itemActualizar.Add_Click({ Enviar @{ t = 'menu'; accion = 'actualizar' } })
 [void]$menu.Items.Add($itemActualizar)
 $itemActualizacion = NuevoItem $T.actualizacion $false
 [void]$menu.Items.Add($itemActualizacion)
 $itemAvisos = NuevoItem ($T.avisos.Replace('%n', '0')) $false
-foreach ($a in @(@('avisos_archivo', $T.avisosArchivo), @('avisos_copiar', $T.avisosCopiar), @('avisos', $T.avisosIssue))) {
-  $opcion = NuevoItem $a[1] $true
+$itemsAvisosSub = @{}
+foreach ($a in @(@('avisos_archivo', 'avisosArchivo'), @('avisos_copiar', 'avisosCopiar'), @('avisos', 'avisosIssue'))) {
+  $opcion = NuevoItem $T[$a[1]] $true
   $opcion.Tag = $a[0]
   $opcion.Add_Click({ Enviar @{ t = 'menu'; accion = [string]$args[0].Tag } })
   [void]$itemAvisos.DropDownItems.Add($opcion)
+  $itemsAvisosSub[$a[1]] = $opcion
 }
 [void]$menu.Items.Add($itemAvisos)
 $itemVersion = NuevoItem ($T.version.Replace('%v', '')) $false
@@ -170,6 +177,31 @@ $itemVersion = NuevoItem ($T.version.Replace('%v', '')) $false
 $itemSalir = NuevoItem $T.salir $true
 $itemSalir.Add_Click({ Enviar @{ t = 'menu'; accion = 'salir' } })
 [void]$menu.Items.Add($itemSalir)
+
+$script:ultimosAvisos = 0
+$script:ultimaVersion = ''
+
+function AplicarTextosMenu($nuevoMenu) {
+  if ($null -eq $nuevoMenu) { return }
+  foreach ($p in $nuevoMenu.PSObject.Properties) { $T[$p.Name] = [string]$p.Value }
+  $itemConfigurar.Text = $T.configurarMotores
+  $itemComprobar.Text = $T.comprobar
+  $itemMotor.Text = $T.motor
+  foreach ($v in @('auto', 'agy', 't3', 'claude', 'codex')) {
+    $marcas[$v].Text = TextoMotorMenu $v
+  }
+  $itemRegistro.Text = $T.registro
+  $itemCarpeta.Text = $T.carpeta
+  $itemGuias.Text = $T.guias
+  $itemEnlace.Text = $T.enlace
+  $itemEnlaces.Text = $T.enlaces
+  $itemInicio.Text = $T.inicio
+  $itemActualizar.Text = $T.actualizar
+  $itemAvisos.Text = $T.avisos.Replace('%n', [string]$script:ultimosAvisos)
+  foreach ($k in @($itemsAvisosSub.Keys)) { $itemsAvisosSub[$k].Text = $T[$k] }
+  $itemVersion.Text = $T.version.Replace('%v', $script:ultimaVersion)
+  $itemSalir.Text = $T.salir
+}
 
 # Los iconos propios (app\recursos, los dibuja tools\iconos\crear-iconos.ps1), al tamano de la bandeja. Si falta
 # alguno o no se puede leer, el de Windows de siempre (Application, Warning o Error).
@@ -190,14 +222,19 @@ $icono = New-Object System.Windows.Forms.NotifyIcon
 $icono.Icon = $iconos.ok
 $icono.ContextMenuStrip = $menu
 $icono.Text = 'SnetForever'
+$icono.Add_MouseClick({
+  param($sender, $e)
+  if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
+    AbrirVentanaDesdeBandeja
+  }
+})
+$icono.Add_DoubleClick({ AbrirVentanaDesdeBandeja })
 $icono.Visible = (-not $Prueba)
 
-# Las entradas del menu (tambien las de los submenus), sin los separadores ni las del puente con TATI ocultas.
-# Available es lo pedido con Visible (Visible da false con el menu sin abrir); las lineas de estado ocultas si cuentan.
+# Las entradas del menu (tambien las de los submenus), sin los separadores.
 function ContarEntradas($items) {
   $n = 0
   foreach ($i in $items) {
-    if (($itemsPuente -contains $i) -and -not $i.Available) { continue }
     if ($i -is [System.Windows.Forms.ToolStripMenuItem]) {
       $n += 1
       $n += ContarEntradas $i.DropDownItems
@@ -212,10 +249,13 @@ $contexto = New-Object System.Windows.Forms.ApplicationContext
 
 function Terminar {
   $reloj.Stop()
+  Cerrar-VentanaConfig
   $icono.Visible = $false
   $icono.Dispose()
   [System.Windows.Forms.Application]::Exit()
 }
+
+$script:tuvoUi = $false
 
 function Aplicar([string]$texto) {
   if ([string]::IsNullOrWhiteSpace($texto)) { return }
@@ -254,17 +294,26 @@ function Aplicar([string]$texto) {
       $n = 0
       try { $n = [int]$m.avisos } catch { $n = 0 }
       if ($n -lt 0) { $n = 0 }
+      $script:ultimosAvisos = $n
       $itemAvisos.Text = $T.avisos.Replace('%n', [string]$n)
       $itemAvisos.Enabled = ($n -gt 0)
-      if ($m.version -ne $null) { $itemVersion.Text = $T.version.Replace('%v', [string]$m.version) }
+      if ($m.version -ne $null) {
+        $script:ultimaVersion = [string]$m.version
+        $itemVersion.Text = $T.version.Replace('%v', $script:ultimaVersion)
+      }
     }
     'inicio' {
       $itemInicio.Checked = ($m.valor -eq $true)
     }
-    'cerebro' {
-      $verPuente = ($m.visible -eq $true)
-      foreach ($i in $itemsPuente) { $i.Visible = $verPuente }
-      foreach ($k in @($marcasCerebro.Keys)) { $marcasCerebro[$k].Checked = ($k -eq [string]$m.valor) }
+    'textos' {
+      AplicarTextosMenu $m.menu
+    }
+    'ui' {
+      $script:tuvoUi = $true
+      Aplicar-EstadoVentana $m.datos
+    }
+    'abrir_ventana' {
+      if (-not $Prueba) { Mostrar-VentanaConfig }
     }
     'salir' { Terminar }
   }
@@ -276,7 +325,11 @@ if ($Prueba) {
     foreach ($l in $lineasPrueba) { Aplicar $l }
   }
   Enviar @{ t = 'listo' }
-  Enviar @{ t = 'entradas_listas'; n = [int](ContarEntradas $menu.Items) }
+  Enviar @{ t = 'entradas_listas'; n = [int](ContarEntradas $menu.Items); configurar = [string]$itemConfigurar.Text; comprobar = [string]$itemComprobar.Text }
+  if ($PruebaVentana -or $script:tuvoUi) {
+    Enviar (Resumen-VentanaPrueba)
+  }
+  Cerrar-VentanaConfig
   $icono.Dispose()
   $menu.Dispose()
   exit 0
@@ -322,6 +375,7 @@ Enviar @{ t = 'listo' }
 try {
   [void][System.Windows.Forms.Application]::Run($contexto)
 } finally {
+  Cerrar-VentanaConfig
   $icono.Visible = $false
   $icono.Dispose()
 }
