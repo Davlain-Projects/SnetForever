@@ -8,7 +8,7 @@
 // El repositorio se cambia con `config.actualizaciones.repo` (validado); si no vale, se usa el de por defecto. El nombre
 // se confirmó en la tarea 18; mientras el repositorio no exista, GitHub contesta 404 y la app lo dice sin molestar.
 // Aquí no se abre ninguna conexión: solo se montan las URL (la red está en red.mjs).
-export const REPO_POR_DEFECTO = 'alvarezalain262-create/SnetForever';
+export const REPO_POR_DEFECTO = 'Davlain-Projects/SnetForever';
 // Los únicos sitios a los que va la red (R5): GitHub y los dos donde GitHub deja las descargas de las versiones.
 export const HOSTS = Object.freeze(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
 // Los únicos sitios de Blizzard a los que puede ir `enviar` (red.mjs): el que da el pase de acceso y las API de cada

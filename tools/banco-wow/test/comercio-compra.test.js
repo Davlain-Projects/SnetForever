@@ -1485,7 +1485,7 @@ test('el tope puesto en la ventana frena la compra que lo pasa; un valor guardad
   sinErrores(m);
 });
 
-test('la IA no puede tocar el tope de gasto ni el aviso de oro', () => {
+test('la IA no puede tocar el tope de gasto, el aviso de oro ni el tope prudente', () => {
   const textos = [];
   const leer = (dir) => {
     for (const f of readdirSync(dir)) {
@@ -1498,8 +1498,15 @@ test('la IA no puede tocar el tope de gasto ni el aviso de oro', () => {
   leer(join(COMERCIO, 'comercio'));
   leer(join(ADDON, 'ia'));
   for (const [ruta, t] of textos) {
-    if (ruta.endsWith('compra.lua')) continue; // la compra los lee
-    assert.ok(!/comercioTope|comercioAvisoOro/.test(t), `${ruta} no los menciona`);
+    if (ruta.endsWith('compra.lua')) {
+      assert.ok(!/comercioPrudente/.test(t), `${ruta} no menciona comercioPrudente`);
+      continue; // la compra lee comercioTope y comercioAvisoOro
+    }
+    if (ruta.endsWith('operaciones.lua')) {
+      assert.ok(!/comercioTope|comercioAvisoOro|Ajustes\.set/.test(t), `${ruta} solo lee comercioPrudente y no escribe ajustes`);
+      continue;
+    }
+    assert.ok(!/comercioTope|comercioAvisoOro|comercioPrudente/.test(t), `${ruta} no los menciona`);
   }
 });
 

@@ -1596,7 +1596,7 @@ test('tarea 13: la línea «entradas» dice avisos: 3 con el fixture de WTF; «a
   b.alMenu('avisos');
   await hasta(() => b.entradas.at(-1).avisos === 0);
   assert.equal(urls.length, 1);
-  assert.ok(urls[0].url.startsWith('https://github.com/alvarezalain262-create/SnetForever/issues/new?title='), urls[0].url);
+  assert.ok(urls[0].url.startsWith('https://github.com/Davlain-Projects/SnetForever/issues/new?title='), urls[0].url);
   assert.equal(JSON.parse(readFileSync(join(h.datos, 'avisos-enviados.json'), 'utf8')).enviados.length, 3);
   b.alMenu('avisos'); // sin pendientes no se abre nada
   await esperar(30);
