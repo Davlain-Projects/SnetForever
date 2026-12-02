@@ -472,3 +472,387 @@ test('invoice history deduplicates reopened mail and omits the counterparty', ()
     m.cerrar();
   }
 });
+
+test('Vender.decidir attaches prices, competitor, duration and hours on both post and skip drafts', () => {
+  const m = nuevaMaquina();
+  try {
+    m.itemInfo(2589, { nombre: 'Linen', calidad: 1, precio: 50, apilado: 20 });
+    m.lua(fixture);
+    const results = m.lua(`(function()
+      local V, O = SnetForever.Vender, SnetForever.Operaciones
+      assert(O.poner("subasta", "Test", "rebaja", "5c"))
+      assert(O.poner("subasta", "Test", "duracion", "48"))
+      local good = V.decidir(2589, "Test", {{precioUnidad = 180, cantidad = 3}}, 10, 0, true)
+      local low = V.decidir(2589, "Test", {{precioUnidad = 90, cantidad = 2}}, 10, 0, true)
+      local high = V.decidir(2589, "Test", {{precioUnidad = 400, cantidad = 1}}, 10, 0, true)
+      assert(O.poner("subasta", "Test", "sobreMaximo", "noPublicar"))
+      local highSkip = V.decidir(2589, "Test", {{precioUnidad = 400, cantidad = 1}}, 10, 0, true)
+      local few = V.decidir(2589, "Test", {}, 3, 0, true)
+      local cap = V.decidir(2589, "Test", {}, 10, 10, true)
+      return {
+        good = {ok = good.publicar, min = good.precios.minimo, norm = good.precios.normal, max = good.precios.maximo,
+          reb = good.precios.rebaja, comp = good.competidorMin, own = good.esMiaMasBarata, h = good.horas, d = good.duracion},
+        low = {ok = low.publicar, motivo = low.motivo, min = low.precios.minimo, comp = low.competidorMin, h = low.horas, d = low.duracion},
+        high = {ok = high.publicar, comp = high.competidorMin},
+        highSkip = {ok = highSkip.publicar, motivo = highSkip.motivo, max = highSkip.precios.maximo, comp = highSkip.competidorMin, h = highSkip.horas},
+        few = {ok = few.publicar, motivo = few.motivo, min = few.precios.minimo, h = few.horas, d = few.duracion},
+        cap = {ok = cap.publicar, motivo = cap.motivo, norm = cap.precios.normal, h = cap.horas},
+      }
+    end)()`);
+    assert.deepEqual(results.good, { ok: true, min: 100, norm: 200, max: 300, reb: 5, comp: 180, own: false, h: 24, d: 3 });
+    assert.deepEqual(results.low, { ok: false, motivo: 'bajo_minimo', min: 100, comp: 90, h: 24, d: 3 });
+    assert.deepEqual(results.high, { ok: true, comp: 400 });
+    assert.deepEqual(results.highSkip, { ok: false, motivo: 'sobre_maximo', max: 300, comp: 400, h: 24 });
+    assert.deepEqual(results.few, { ok: false, motivo: 'pocas', min: 100, h: 24, d: 3 });
+    assert.deepEqual(results.cap, { ok: false, motivo: 'tope', norm: 200, h: 24 });
+    sinErrores(m);
+  } finally {
+    m.cerrar();
+  }
+});
+
+test('Orders supports market tier aggregation, pause/resume during scan, and row selection', () => {
+  const m = nuevaMaquina();
+  try {
+    m.itemInfo(2589, { nombre: 'Linen', calidad: 2, precio: 50, apilado: 20, icono: 132889 });
+    m.itemInfo(2592, { nombre: 'Wool', calidad: 1, precio: 50, apilado: 20, icono: 132911 });
+    m.lua(fixture);
+    m.lua(`
+      local SNF = SnetForever
+      local k1 = {itemID = 2589, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0}
+      local k2 = {itemID = 2592, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0}
+      SNF.AuctionOrders.deBolsas = function()
+        return {
+          {id = "2589:0:0:0", item = 2589, key = k1, name = "Linen", calidad = 2, icono = 132889,
+            route = "Telas", operation = "Test", commodity = true, count = 10, location = {}},
+          {id = "2592:0:0:0", item = 2592, key = k2, name = "Wool", calidad = 1, icono = 132911,
+            route = "Telas", operation = "Test", commodity = true, count = 10, location = {}},
+        }
+      end
+      SNF.Busqueda.subastas = function(key, mode)
+        if mode == "vender" and key.itemID == 2589 then
+          return {
+            {precioUnidad = 250, cantidad = 4},
+            {precioUnidad = 180, cantidad = 3, mia = true, propias = 3},
+            {precioUnidad = 180, cantidad = 5},
+          }, {completa = true, pendiente = false}
+        end
+        if mode == "vender" then
+          return {{precioUnidad = 210, iguales = 7}}, {completa = true, pendiente = false}
+        end
+      end
+      assert(SNF.AuctionOrders.escanear("post", function() return true end))
+    `);
+    m.disparar('OWNED_AUCTIONS_UPDATED');
+    assert.equal(m.lua('SnetForever.AuctionOrders.pausar(true)'), true);
+    assert.equal(m.lua('SnetForever.AuctionOrders.pausado()'), true);
+    for (let i = 0; i < 4; i++) m.avanzar(0.25);
+    assert.equal(m.lua('(SnetForever.AuctionOrders.estado()).scanned'), 0, 'paused scan does not advance');
+    assert.equal(m.lua('SnetForever.AuctionOrders.pausar(false)'), true);
+    assert.equal(m.lua('SnetForever.AuctionOrders.pausado()'), false);
+    for (let i = 0; i < 6; i++) m.avanzar(0.25);
+    const scan = m.lua(`(function()
+      local task, cur = SnetForever.AuctionOrders.estado()
+      local r1, r2 = task.rows[1], task.rows[2]
+      return {phase = task.phase, count = #task.rows, cur = cur.id, r1 = {id = r1.id, cal = r1.calidad, ic = r1.icono,
+        route = r1.route, market = r1.market}, r2 = {id = r2.id, market = r2.market}}
+    end)()`);
+    assert.equal(scan.phase, 'ready');
+    assert.equal(scan.count, 2);
+    assert.equal(scan.cur, '2589:0:0:0:1');
+    assert.equal(scan.r1.cal, 2);
+    assert.equal(scan.r1.ic, 132889);
+    assert.equal(scan.r1.route, 'Telas');
+    assert.deepEqual(scan.r1.market, [
+      { precioUnidad: 180, cantidad: 8, mia: true, propias: 3 },
+      { precioUnidad: 250, cantidad: 4, mia: false, propias: 0 },
+    ]);
+    assert.deepEqual(scan.r2.market, [{ precioUnidad: 210, cantidad: 7, mia: false, propias: 0 }]);
+    assert.equal(m.lua('SnetForever.AuctionOrders.seleccionar("2592:0:0:0:1")'), true);
+    assert.equal(m.lua('(select(2, SnetForever.AuctionOrders.estado())).id'), '2592:0:0:0:1');
+    sinErrores(m);
+  } finally {
+    m.cerrar();
+  }
+});
+
+test('Subasta idle view uses group tree with parent toggle, presets, and fits all buttons at 830x500 in es and en', () => {
+  for (const idioma of ['es', 'en']) {
+    const m = nuevaMaquina();
+    try {
+      m.itemInfo(2589, { nombre: 'Linen', calidad: 2, precio: 50, apilado: 20, icono: 132889 });
+      m.lua(`
+        SnetForever.Guardado.preparar()
+        SnetForeverCuenta.comercio.ventanaSubasta = {x = 50, y = 50, ancho = 830, alto = 500}
+        SnetForever.Ajustes.set("idioma", "${idioma}")
+        local p = assert(SnetForever.Arbol.crear("", "Telas"))
+        assert(SnetForever.Arbol.crear(p, "Lino"))
+      `);
+      m.lua(fixture);
+      m.disparar('AUCTION_HOUSE_SHOW');
+      m.avanzar(0.1);
+      m.avanzar(0.1);
+      m.lua('SnetForever.SubastaVentana.elegir("subasta")');
+      const state = m.lua(`(function()
+        local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+        local function fits(b)
+          return b.texto:GetUnboundedStringWidth() + b.espacioFijo <= b:GetWidth() + 0.5
+        end
+        return {
+          idle = panel.vistaInicio:IsShown(),
+          post = panel.vistaPost:IsShown(),
+          cancel = panel.vistaCancel:IsShown(),
+          postDisabled = panel.postScan.snfApagado,
+          cancelDisabled = panel.cancelScan.snfApagado,
+          bagsDisabled = panel.postBags.snfApagado,
+          fitPost = fits(panel.postScan),
+          fitCancel = fits(panel.cancelScan),
+          fitBags = fits(panel.postBags),
+          noOnUpdate = panel:GetScript("OnUpdate") == nil and panel.vistaInicio:GetScript("OnUpdate") == nil,
+        }
+      end)()`);
+      assert.deepEqual(state, {
+        idle: true, post: false, cancel: false,
+        postDisabled: true, cancelDisabled: true, bagsDisabled: true,
+        fitPost: true, fitCancel: true, fitBags: true, noOnUpdate: true,
+      }, idioma);
+
+      // Clicking a parent group selects it + all descendants in SnetForeverCuenta.comercio.gruposSubasta.
+      const afterToggle = m.lua(`(function()
+        local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+        panel.groupTree.filas[2]:GetScript("OnClick")(panel.groupTree.filas[2])
+        local saved = SnetForeverCuenta.comercio.gruposSubasta
+        return {
+          telas = saved["Telas"] == true,
+          lino = saved["Telas\`Lino"] == true,
+          postEnabled = not panel.postScan.snfApagado,
+          cancelEnabled = not panel.cancelScan.snfApagado,
+        }
+      end)()`);
+      assert.deepEqual(afterToggle, { telas: true, lino: true, postEnabled: true, cancelEnabled: true }, idioma);
+
+      // Mark All / Clear All links toggle bag selection & postBags button state.
+      const bagsLinks = m.lua(`(function()
+        local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+        panel.markAllBags:Click("LeftButton")
+        local afterMark = not panel.postBags.snfApagado
+        panel.clearAllBags:Click("LeftButton")
+        local afterClear = panel.postBags.snfApagado
+        return {afterMark, afterClear}
+      end)()`);
+      assert.deepEqual(bagsLinks, [true, true], idioma);
+      sinErrores(m);
+    } finally {
+      m.cerrar();
+    }
+  }
+});
+
+test('Subasta Post Scan View shows inspector verdict, market ladder dividers and player post, and exits cleanly', () => {
+  const m = nuevaMaquina();
+  try {
+    m.itemInfo(2589, { nombre: 'Linen', calidad: 2, precio: 50, apilado: 20, icono: 132889 });
+    m.itemInfo(2592, { nombre: 'Wool', calidad: 1, precio: 50, apilado: 20, icono: 132911 });
+    m.lua(fixture);
+    m.lua(`
+      local SNF = SnetForever
+      assert(SNF.Operaciones.poner("subasta", "Test", "rebaja", "5c"))
+      local k1 = {itemID = 2589, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0}
+      local k2 = {itemID = 2592, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0}
+      SNF.AuctionOrders.deBolsas = function()
+        return {
+          {id = "2589:0:0:0", item = 2589, key = k1, name = "Linen", calidad = 2, icono = 132889,
+            route = "", operation = "Test", commodity = true, count = 10, location = {}},
+          {id = "2592:0:0:0", item = 2592, key = k2, name = "Wool", calidad = 1, icono = 132911,
+            route = "", operation = "Test", commodity = true, count = 10, location = {}},
+        }
+      end
+      SNF.Busqueda.subastas = function(key, mode)
+        if mode == "vender" and key.itemID == 2589 then
+          return {{precioUnidad = 180, cantidad = 6}, {precioUnidad = 250, cantidad = 3, mia = true, propias = 3}},
+            {completa = true, pendiente = false}
+        end
+        if mode == "vender" then
+          return {{precioUnidad = 80, cantidad = 4}}, {completa = true, pendiente = false}
+        end
+      end
+    `);
+    m.disparar('AUCTION_HOUSE_SHOW');
+    m.avanzar(0.1);
+    m.lua(`
+      SnetForever.Escaneo.parar()
+      SnetForever.emitir("SNF_COMERCIO_ESCANEO")
+      SnetForever.SubastaVentana.elegir("subasta")
+      local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+      panel.bags:marcarTodo(true)
+      panel.postBags:Click("LeftButton")
+    `);
+    m.disparar('OWNED_AUCTIONS_UPDATED');
+    for (let i = 0; i < 6; i++) m.avanzar(0.25);
+
+    const postView = m.lua(`(function()
+      local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+      local ladder = {}
+      for i = 1, panel.ladder:cuantas() do
+        local f = panel.ladder:fila(i)
+        ladder[#ladder + 1] = {clave = f.clave, seccion = f.seccion == true, label = f.label, qty = f.qty}
+      end
+      return {
+        idle = panel.vistaInicio:IsShown(),
+        post = panel.vistaPost:IsShown(),
+        summary = panel.postSummary:GetText(),
+        queueCount = panel.queue:cuantas(),
+        verdict = panel.inspectVerdict:GetText(),
+        op = panel.inspectOpVal:GetText(),
+        ladder = ladder,
+        actionVisible = panel.action:IsShown(),
+        actionDisabled = panel.action.snfApagado,
+      }
+    end)()`);
+    assert.equal(postView.idle, false);
+    assert.equal(postView.post, true);
+    assert.equal(postView.queueCount, 2);
+    assert.equal(postView.op, 'Test');
+    assert.match(postView.summary, /1.*1/);
+    assert.match(postView.verdict, /Bueno para vender/);
+    assert.deepEqual(postView.ladder.map(r => r.clave), ['div:min', 'your_post', 'mkt:1', 'div:normal', 'mkt:2', 'div:max']);
+    assert.equal(postView.ladder[0].seccion, true);
+    assert.equal(postView.ladder[1].qty, 5);
+    assert.equal(postView.actionVisible, true);
+    assert.equal(postView.actionDisabled, false);
+
+    // Clicking the blocked second row inspects its "below minimum" verdict in the right panel.
+    const secondRow = m.lua(`(function()
+      local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+      panel.queue:pulsarFila(panel.queue.filas[2])
+      return {title = panel.inspectTitle:GetText(), verdict = panel.inspectVerdict:GetText()}
+    end)()`);
+    assert.match(secondRow.title, /Wool/);
+    assert.match(secondRow.verdict, /No conviene vender/);
+
+    // Exiting scan returns cleanly to Idle View.
+    m.lua('SnetForever.SubastaVentana.marcos.paginas.subasta.postExit:Click("LeftButton")');
+    assert.equal(m.lua('SnetForever.SubastaVentana.marcos.paginas.subasta.vistaInicio:IsShown()'), true);
+    assert.equal(m.lua('SnetForever.SubastaVentana.marcos.paginas.subasta.vistaPost:IsShown()'), false);
+    sinErrores(m);
+  } finally {
+    m.cerrar();
+  }
+});
+
+test('Subasta Cancel Scan View shows log/all tabs, undercut info, and exits cleanly', () => {
+  const m = nuevaMaquina();
+  try {
+    m.itemInfo(2589, { nombre: 'Linen', calidad: 1, precio: 50, apilado: 20, icono: 132889 });
+    m.lua(fixture);
+    m.lua(`
+      local SNF = SnetForever
+      local g = assert(SNF.Arbol.crear("", "Telas"))
+      assert(SNF.Arbol.poner("i:2589", g))
+      assert(SNF.Operaciones.ponerDeGrupo(g, "subasta", {"Test"}))
+      SNF.Busqueda.subastas = function(_, mode)
+        if mode == "vender" then
+          return {{precioUnidad = 150, cantidad = 2}}, {completa = true, pendiente = false}
+        end
+      end
+    `);
+    m.disparar('AUCTION_HOUSE_SHOW');
+    m.avanzar(0.1);
+    m.lua(`
+      SnetForever.Escaneo.parar()
+      SnetForever.emitir("SNF_COMERCIO_ESCANEO")
+      SnetForever.SubastaVentana.elegir("subasta")
+      local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+      panel.groupTree.filas[2]:GetScript("OnClick")(panel.groupTree.filas[2])
+      panel.cancelScan:Click("LeftButton")
+    `);
+    m.disparar('OWNED_AUCTIONS_UPDATED');
+    for (let i = 0; i < 6; i++) m.avanzar(0.25);
+
+    const view = m.lua(`(function()
+      local panel = SnetForever.SubastaVentana.marcos.paginas.subasta
+      local r = panel.cancelTable:fila(1)
+      return {
+        cancelShown = panel.vistaCancel:IsShown(),
+        summary = panel.cancelSummary:GetText(),
+        rows = panel.cancelTable:cuantas(),
+        op = r and r.operation,
+        cheapest = r and r.masBarata,
+        info = r and r.infoText,
+        actionDisabled = panel.action.snfApagado,
+      }
+    end)()`);
+    assert.equal(view.cancelShown, true);
+    assert.equal(view.rows, 1);
+    assert.equal(view.op, 'Test');
+    assert.equal(view.cheapest, 150);
+    assert.match(view.info, /Rebajada/);
+    assert.equal(view.actionDisabled, false);
+
+    // Switching to "All Auctions" tab keeps owned auctions listed; exit returns to Idle View.
+    m.lua('SnetForever.SubastaVentana.marcos.paginas.subasta.cancelTabs.pestanas[2]:Click("LeftButton")');
+    assert.equal(m.lua('SnetForever.SubastaVentana.marcos.paginas.subasta.cancelTable:cuantas()'), 1);
+    m.lua('SnetForever.SubastaVentana.marcos.paginas.subasta.cancelExit:Click("LeftButton")');
+    assert.equal(m.lua('SnetForever.SubastaVentana.marcos.paginas.subasta.vistaInicio:IsShown()'), true);
+    sinErrores(m);
+  } finally {
+    m.cerrar();
+  }
+});
+
+test('Mis Subastas supports filters, Clear Filters, icons, and totals bar fit at 830px in es and en', () => {
+  for (const idioma of ['es', 'en']) {
+    const m = nuevaMaquina();
+    try {
+      m.itemInfo(2589, { nombre: 'Linen Cloth', calidad: 2, precio: 50, apilado: 20, icono: 132889 });
+      m.lua(`
+        BANCO.iconosItem[2589] = 132889
+        SnetForever.Guardado.preparar()
+        SnetForeverCuenta.comercio.ventanaSubasta = {x = 50, y = 50, ancho = 830, alto = 500}
+        SnetForever.Ajustes.set("idioma", "${idioma}")
+        local g = assert(SnetForever.Arbol.crear("", "Telas"))
+        assert(SnetForever.Arbol.poner("i:2589", g))
+      `);
+      m.lua(fixture);
+      m.disparar('AUCTION_HOUSE_SHOW');
+      m.avanzar(0.1);
+      m.avanzar(0.1);
+      m.lua('SnetForever.SubastaVentana.elegir("misSubastas")');
+      m.disparar('OWNED_AUCTIONS_UPDATED');
+      m.avanzar(0.05);
+
+      const initial = m.lua(`(function()
+        local panel = SnetForever.SubastaVentana.marcos.paginas.misSubastas
+        local r1 = panel.list:fila(1)
+        return {
+          count = panel.list:cuantas(),
+          icon = r1 and r1.icono,
+          totals = panel.totals:GetText(),
+          totalsW = panel.totals:GetUnboundedStringWidth(),
+          pageW = panel:GetWidth(),
+          status = panel.status:GetText(),
+        }
+      end)()`);
+      assert.equal(initial.count, 2, idioma);
+      assert.equal(initial.icon, 132889, idioma);
+      assert.ok(initial.totalsW <= initial.pageW * 0.85, `${idioma}: ${initial.totalsW} <= ${initial.pageW * 0.85}`);
+      assert.match(initial.totals, /1.*1/, idioma);
+
+      // Filter to sold only, then reset via Clear Filters link.
+      const filtered = m.lua(`(function()
+        local panel = SnetForever.SubastaVentana.marcos.paginas.misSubastas
+        panel.soldCheck:Click("LeftButton")
+        local soldCount = panel.list:cuantas()
+        panel.search:SetText("zzz-none")
+        local noneCount = panel.list:cuantas()
+        panel.clearFilters:Click("LeftButton")
+        local resetCount = panel.list:cuantas()
+        return {soldCount, noneCount, resetCount, panel.soldOnly == true, panel.search:GetText()}
+      end)()`);
+      assert.deepEqual(filtered, [1, 0, 2, false, ''], idioma);
+      sinErrores(m);
+    } finally {
+      m.cerrar();
+    }
+  }
+});
