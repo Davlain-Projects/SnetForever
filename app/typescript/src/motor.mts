@@ -68,12 +68,20 @@ function avisarMotorRaro(m) {
   log('aviso', `config.motor no válido (${valor}): se usa «auto» (los válidos son ${VALORES_MOTOR.join(', ')})`);
 }
 
+const SLUG_MODELO = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+
 /**
- * haiku/sonnet/opus (rápido/más listo/el más capaz) -> el nombre de modelo que entiende cada motor. Con Codex, sonnet y
- * opus van al 'listo' (no tiene más). Lo raro -> el seguro y barato.
+ * haiku/sonnet/opus (rápido/más listo/el más capaz) -> el nombre de modelo que entiende cada motor.
+ * Para AGY y T3 Code se dejan pasar slugs concretos de modelo (p. ej. `gemini-4-neon-high` o `claudeAgent/claude-opus-5-5`)
+ * y alias (`auto`, `defecto`). Con Codex, sonnet y opus van al 'listo'. Lo raro -> el seguro y barato.
  */
 export function traducirModelo(motor, iaModelo) {
-  const elegido = iaModelo === 'sonnet' || iaModelo === 'opus' ? iaModelo : 'haiku';
+  const crudo = typeof iaModelo === 'string' ? iaModelo.trim() : '';
+  if (motor === 'agy' || motor === 't3') {
+    if (crudo && SLUG_MODELO.test(crudo)) return crudo;
+    return 'haiku';
+  }
+  const elegido = crudo === 'sonnet' || crudo === 'opus' ? crudo : 'haiku';
   if (motor === 'codex') return elegido === 'haiku' ? 'rapido' : 'listo';
   return elegido;
 }

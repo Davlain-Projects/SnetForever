@@ -603,12 +603,47 @@ export function crearNucleo({
     }
   }
 
+  function nombreModeloDefecto(activo, cfg, info, catalogo) {
+    if (activo === 'agy') {
+      const mod = typeof cfg?.agy?.modelo === 'string' ? cfg.agy.modelo.trim() : '';
+      if (!mod) return null;
+      const encontrado = catalogo.find((m) => m.id === mod);
+      return encontrado ? encontrado.nombre : mod;
+    }
+    if (activo === 't3') {
+      const prov = typeof cfg?.t3?.proveedor === 'string' ? cfg.t3.proveedor.trim() : '';
+      const mod = typeof cfg?.t3?.modelo === 'string' ? cfg.t3.modelo.trim() : '';
+      if (!prov && !mod) return null;
+      if (prov && mod) {
+        const clave = `${prov}/${mod}`;
+        const encontrado = catalogo.find((m) => m.id === clave);
+        if (encontrado) return encontrado.nombre;
+        const sub = Array.isArray(info?.suscripciones) ? info.suscripciones.find((s) => s && s.id === prov) : null;
+        return sub?.nombre ? `${sub.nombre} · ${mod}` : clave;
+      }
+      if (prov) {
+        const sub = Array.isArray(info?.suscripciones) ? info.suscripciones.find((s) => s && s.id === prov) : null;
+        if (sub) {
+          const modelosSub = Array.isArray(sub.modelos) ? sub.modelos : [];
+          const def = modelosSub.find((m) => m?.porDefecto) || modelosSub[0];
+          return def ? `${sub.nombre || prov} · ${def.nombre || def.id}` : (sub.nombre || prov);
+        }
+        return prov;
+      }
+      const porSufijo = catalogo.find((m) => m.id.endsWith(`/${mod}`));
+      return porSufijo ? porSufijo.nombre : mod;
+    }
+    return null;
+  }
+
   // Cabecera del buzón: `motor` es un ESTADO (el addon lo lee así) y `motorNombre` el motor.
   //   agy, t3, claude, codex   el estado de cada uno
   //   motor                    'ok' si hay uno listo; con un motor forzado, su estado; en auto sin ninguno en ok, el del
   //                            primer motor instalado (o 'sin_instalar' si ninguno lo está)
   //   motorNombre              'agy' | 't3' | 'claude' | 'codex' (el que se usa, o el forzado); sin él si no hay ninguno
+  //   modelosMotor, modelos, modeloDefectoNombre  catálogo activo para AGY o T3 Code (si tienen catalogoModelos)
   function cabecera() {
+    const cfg = leerLaConfig();
     const c: Record<string, any> = {
       agy: estadoDe(estados, 'agy'),
       t3: estadoDe(estados, 't3'),
@@ -617,7 +652,7 @@ export function crearNucleo({
     };
     let e: { error?: string; motor?: string } = { error: 'sin_motor' };
     try {
-      if (estados) e = motor.elegirMotor(leerLaConfig(), estados) || e;
+      if (estados) e = motor.elegirMotor(cfg, estados) || e;
     } catch {
       // sin elección
     }
@@ -630,6 +665,23 @@ export function crearNucleo({
     } else {
       const instalado = MOTORES.find((m) => c[m] !== 'sin_instalar');
       c.motor = instalado ? c[instalado] : 'sin_instalar';
+    }
+    const activo = c.motorNombre;
+    if (activo === 'agy' || activo === 't3') {
+      const info = estados && typeof estados === 'object' && Object.hasOwn(estados, activo) ? estados[activo] : null;
+      const crudo = Array.isArray(info?.catalogoModelos) ? info.catalogoModelos : [];
+      const catalogo = crudo
+        .filter((m) => m && typeof m.id === 'string' && m.id.trim() !== '')
+        .map((m) => ({
+          id: m.id.trim(),
+          nombre: typeof m.nombre === 'string' && m.nombre.trim() ? m.nombre.trim() : m.id.trim(),
+        }));
+      if (catalogo.length > 0) {
+        c.modelosMotor = activo;
+        c.modelos = catalogo.slice(0, 30);
+        const defNombre = nombreModeloDefecto(activo, cfg, info, catalogo);
+        if (defNombre) c.modeloDefectoNombre = defNombre;
+      }
     }
     return c;
   }

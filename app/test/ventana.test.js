@@ -105,7 +105,8 @@ test('ventana.ps1 -PruebaVentana aplica estado ES, colores de estado y campos de
   assert.equal(v.vincularT3, TEXTOS_APP.es.ui.vincularT3Btn);
   assert.equal(v.inicio, true);
   assert.equal(v.autoActualizar, false);
-  assert.match(v.banner, /320 ms/);
+  assert.match(v.banner, /0,3 s/);
+  assert.match(v.banner, /tiempo total del agente/);
   assert.deepEqual(v.estados, {
     agy: TEXTOS_APP.es.ui.estados.ok,
     t3: TEXTOS_APP.es.ui.estados.sin_vincular,
@@ -147,4 +148,122 @@ test('ventana.ps1 y bandeja.ps1 cambian en vivo de ES a EN sin reiniciar', { ski
   assert.equal(v.autoActualizar, true);
   assert.equal(v.estados.agy, TEXTOS_APP.en.ui.estados.ok);
   assert.equal(v.estados.t3, TEXTOS_APP.en.ui.estados.sin_vincular);
+});
+
+test('ventana.ps1 puebla ComboBox de AGY, filtra en cascada Suscripción -> Modelo en T3 y recoge proveedor+modelo al guardar', { skip: process.platform !== 'win32' }, () => {
+  const subs = [
+    {
+      id: 'antigravity',
+      nombre: 'Antigravity',
+      driver: 'antigravity',
+      modelos: [
+        { id: 'gemini-4-neon', nombre: 'Gemini 4 Neon', porDefecto: true },
+        { id: 'gemini-4-carbon', nombre: 'Gemini 4 Carbon', porDefecto: false },
+      ],
+    },
+    {
+      id: 'claudeAgent',
+      nombre: 'Claude',
+      driver: 'claudeAgent',
+      modelos: [
+        { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5', porDefecto: true },
+      ],
+    },
+  ];
+  const catT3 = [
+    { id: 'antigravity/gemini-4-neon', nombre: 'Antigravity · Gemini 4 Neon', proveedor: 'antigravity', etiquetaProveedor: 'Antigravity', modelo: 'gemini-4-neon', porDefecto: true },
+    { id: 'antigravity/gemini-4-carbon', nombre: 'Antigravity · Gemini 4 Carbon', proveedor: 'antigravity', etiquetaProveedor: 'Antigravity', modelo: 'gemini-4-carbon' },
+    { id: 'claudeAgent/claude-opus-5-5', nombre: 'Claude · Claude Opus 5.5', proveedor: 'claudeAgent', etiquetaProveedor: 'Claude', modelo: 'claude-opus-5-5', porDefecto: true },
+  ];
+  const catAgy = [
+    { id: 'gemini-4-neon-high', nombre: 'Gemini 4 Neon (High)' },
+    { id: 'claude-sonnet-4-6', nombre: 'Claude Sonnet 4.6' },
+  ];
+
+  const baseUi = (idioma) => estadoUiEjemplo(idioma, {
+    motores: {
+      agy: {
+        estado: 'ok',
+        version: '1.5.20',
+        motivo: TEXTOS_APP[idioma].ui.pistas.ok,
+        ruta: 'C:\\tools\\agy.exe',
+        modelo: '',
+        modelos: catAgy.map((m) => m.id),
+        catalogoModelos: catAgy,
+      },
+      t3: {
+        estado: 'ok',
+        version: '0.1.14',
+        motivo: TEXTOS_APP[idioma].ui.t3SuscripcionesHint('Antigravity, Claude'),
+        ruta: '',
+        baseDir: '~/.t3',
+        proyecto: '',
+        proveedor: '',
+        modelo: '',
+        vinculado: true,
+        suscripciones: subs,
+        catalogoModelos: catT3,
+      },
+      claude: { estado: 'sin_instalar', version: '', motivo: '', ruta: '' },
+      codex: { estado: 'sin_instalar', version: '', motivo: '', ruta: '' },
+    },
+  });
+
+  // 1) Con suscripción Automática: elegir modelo del catálogo combinado fija proveedor y modelo al guardar
+  const l1 = ejecutarPrueba([
+    { t: 'ui', datos: baseUi('es') },
+    { t: 'prueba_ui', accion: 'seleccionar_agy_modelo', indice: 1 },
+    { t: 'prueba_ui', accion: 'seleccionar_t3_modelo', indice: 3 },
+  ], TEXTOS_APP.es.menu);
+  const v1 = l1[2];
+  assert.deepEqual(v1.combos.agyModelos, [
+    TEXTOS_APP.es.ui.modeloAgyAuto,
+    'Gemini 4 Neon (High)',
+    'Claude Sonnet 4.6',
+  ]);
+  assert.equal(v1.campos.agyModelo, 'gemini-4-neon-high');
+  assert.deepEqual(v1.combos.t3Suscripciones, [
+    TEXTOS_APP.es.ui.t3SuscripcionAuto,
+    'Antigravity (2 modelos)',
+    'Claude (1 modelo)',
+  ]);
+  assert.deepEqual(v1.combos.t3Modelos, [
+    TEXTOS_APP.es.ui.t3ModeloAuto,
+    'Antigravity · Gemini 4 Neon',
+    'Antigravity · Gemini 4 Carbon',
+    'Claude · Claude Opus 5.5',
+  ]);
+  assert.equal(v1.configRecogida.agy.modelo, 'gemini-4-neon-high');
+  assert.equal(v1.configRecogida.t3.proveedor, 'claudeAgent');
+  assert.equal(v1.configRecogida.t3.modelo, 'claude-opus-5-5');
+  assert.match(v1.hints.t3, /Suscripciones habilitadas: Antigravity, Claude/);
+
+  // 2) Cambiar suscripción a Antigravity filtra cmbT3Modelo solo a sus modelos
+  const l2 = ejecutarPrueba([
+    { t: 'ui', datos: baseUi('es') },
+    { t: 'prueba_ui', accion: 'seleccionar_t3_sub', indice: 1 },
+    { t: 'prueba_ui', accion: 'seleccionar_t3_modelo', indice: 2 },
+  ], TEXTOS_APP.es.menu);
+  const v2 = l2[2];
+  assert.deepEqual(v2.combos.t3Modelos, [
+    TEXTOS_APP.es.ui.t3ModeloPorDefectoSuscripcion,
+    'Gemini 4 Neon',
+    'Gemini 4 Carbon',
+  ]);
+  assert.equal(v2.configRecogida.t3.proveedor, 'antigravity');
+  assert.equal(v2.configRecogida.t3.modelo, 'gemini-4-carbon');
+
+  // 3) Cambio en vivo ES -> EN actualiza etiquetas de los ComboBox y la pista de T3
+  const l3 = ejecutarPrueba([
+    { t: 'ui', datos: baseUi('es') },
+    { t: 'ui', datos: baseUi('en') },
+  ], TEXTOS_APP.es.menu);
+  const v3 = l3[2];
+  assert.equal(v3.combos.agyModelos[0], TEXTOS_APP.en.ui.modeloAgyAuto);
+  assert.deepEqual(v3.combos.t3Suscripciones, [
+    TEXTOS_APP.en.ui.t3SuscripcionAuto,
+    'Antigravity (2 models)',
+    'Claude (1 model)',
+  ]);
+  assert.match(v3.hints.t3, /Enabled subscriptions: Antigravity, Claude/);
 });

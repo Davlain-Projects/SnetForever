@@ -991,3 +991,32 @@ test('prepararAddOns: juegoDebeReiniciar es true si solo se reescribe un .toc o 
   assert.equal(r3.tocsReescritos, 0);
   assert.equal(r3.juegoDebeReiniciar, false);
 });
+
+test('tablaBuzon serializa estado.modelosMotor, estado.modelos y estado.modeloDefectoNombre a Lua válido', () => {
+  const texto = tablaBuzon({
+    seq: 1,
+    estado: {
+      agy: 'ok',
+      t3: 'sin_instalar',
+      claude: 'sin_instalar',
+      codex: 'sin_instalar',
+      motor: 'ok',
+      motorNombre: 'agy',
+      modelosMotor: 'agy',
+      modelos: [
+        { id: 'gemini-4-neon-high', nombre: 'Gemini 4 Neon (High)' },
+        { id: 'claude-opus-4-6', nombre: 'Claude Opus 4.6' },
+      ],
+      modeloDefectoNombre: 'Gemini 4 Neon (High)',
+    },
+    recibidos: {},
+    registros: [],
+  });
+  const b = leerLua(texto);
+  assert.equal(b.estado.modelosMotor, 'agy');
+  assert.equal(b.estado.modeloDefectoNombre, 'Gemini 4 Neon (High)');
+  assert.deepEqual(b.estado.modelos, [
+    { id: 'gemini-4-neon-high', nombre: 'Gemini 4 Neon (High)' },
+    { id: 'claude-opus-4-6', nombre: 'Claude Opus 4.6' },
+  ]);
+});

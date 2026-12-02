@@ -21,6 +21,7 @@ const ESFUERZO_AGY: Record<string, string> = {
   sonnet: 'medium',
   opus: 'high',
 };
+const ALIAS_GENERICOS = new Set(['auto', 'defecto']);
 const NOMBRE_MODELO = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const ERROR_SESION = /not authenticated|unauthenticated|not logged in|sign in|login required|please log in|auth(?:entication)? required|no active session|unauthorized|401/i;
 const ERROR_LIMITE = /quota|rate limit|limit reached|too many requests|resource_exhausted|overloaded|429/i;
@@ -98,43 +99,105 @@ export function resolverAgy({
   });
 }
 
-/** Extrae posibles IDs de modelo de la salida de `agy models` (JSON o texto tabulado). */
-export function extraerModelos(stdout: any): string[] {
+/** Extrae el catálogo completo `{ id, nombre }` de la salida de `agy models` (JSON o texto tabulado). */
+export function extraerCatalogoModelos(stdout: any): Array<{ id: string; nombre: string }> {
   const texto = String(stdout ?? '').trim();
   if (!texto) return [];
+  const catalogo: Array<{ id: string; nombre: string }> = [];
+  const vistos = new Set<string>();
+  const agregar = (idCrudo: any, nombreCrudo?: any) => {
+    const id = String(idCrudo ?? '').trim();
+    if (!id || !NOMBRE_MODELO.test(id) || vistos.has(id)) return;
+    const nombreLimpio = typeof nombreCrudo === 'string' ? nombreCrudo.trim() : '';
+    vistos.add(id);
+    catalogo.push({ id, nombre: nombreLimpio || id });
+  };
   try {
     const parsed = JSON.parse(texto);
     const lista = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.models) ? parsed.models : null;
     if (lista) {
-      return lista
-        .map((item) => (typeof item === 'string' ? item : item?.id || item?.model || item?.name || ''))
-        .map((s) => String(s).trim())
-        .filter((s) => NOMBRE_MODELO.test(s));
+      for (const item of lista) {
+        if (typeof item === 'string') {
+          agregar(item, item);
+        } else if (item && typeof item === 'object') {
+          const id = item.id || item.slug || item.model || item.name || '';
+          const nombre = item.displayName || item.display_name || item.label || item.title || item.name || id;
+          agregar(id, nombre);
+        }
+      }
+      return catalogo;
     }
   } catch {
     // salida de texto plano
   }
-  const ignorar = new Set(['id', 'model', 'models', 'name', 'alias', 'provider', 'status', 'available', 'default']);
-  const modelos: string[] = [];
+  const ignorar = new Set([
+    'id', 'slug', 'model', 'models', 'name', 'alias', 'provider', 'status', 'available', 'default',
+    'fetching', 'loading', 'error', 'warning', 'found', 'showing', 'listing', 'total',
+  ]);
   for (const cruda of texto.split(/\r?\n/)) {
     const linea = cruda.replace(/^[\s*\-•]+/, '').trim();
-    if (!linea || /^[-=─]+$/.test(linea)) continue;
-    const token = linea.split(/\s+/)[0].replace(/[,:;]+$/, '');
-    if (NOMBRE_MODELO.test(token) && !ignorar.has(token.toLowerCase()) && !modelos.includes(token)) {
-      modelos.push(token);
+    if (!linea || /^[-=─_]+$/.test(linea)) continue;
+    if (/^(?:fetching|loading|available\s+models)\b/i.test(linea)) continue;
+    let token = '';
+    let nombre = '';
+    if (linea.includes('\t')) {
+      const cols = linea.split(/\t+/).map((s) => s.trim()).filter(Boolean);
+      token = (cols[0] || '').replace(/[,:;]+$/, '');
+      nombre = cols.slice(1).join(' ').trim() || token;
+    } else if (/\s{2,}/.test(linea)) {
+      const cols = linea.split(/\s{2,}/).map((s) => s.trim()).filter(Boolean);
+      token = (cols[0] || '').replace(/[,:;]+$/, '');
+      nombre = cols.slice(1).join(' ').trim() || token;
+    } else {
+      const cols = linea.split(/\s+/);
+      token = (cols[0] || '').replace(/[,:;]+$/, '');
+      nombre = token;
+    }
+    if (token && !ignorar.has(token.toLowerCase())) {
+      agregar(token, nombre);
     }
   }
-  return modelos;
+  return catalogo;
 }
 
-/** Extrae el esfuerzo AGY (`low` / `medium` / `high`) a partir del nivel del addon (`haiku` / `sonnet` / `opus`). */
-export function esfuerzoDe(iaModelo: any): string {
-  return Object.hasOwn(ESFUERZO_AGY, iaModelo) ? ESFUERZO_AGY[iaModelo] : 'low';
+/** Extrae posibles IDs de modelo de la salida de `agy models` (JSON o texto tabulado). */
+export function extraerModelos(stdout: any): string[] {
+  return extraerCatalogoModelos(stdout).map((m) => m.id);
 }
 
-/** Resuelve un override de modelo opcional desde `config.agy.modelos[iaModelo]` o `config.agy.modelo`. */
+function esfuerzoDesdeSufijo(slug: any): string | null {
+  if (typeof slug !== 'string') return null;
+  const m = /-(xhigh|high|medium|low)$/i.exec(slug.trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+/**
+ * Extrae el esfuerzo AGY (`low` / `medium` / `high` / `xhigh`) a partir de `iaModelo`
+ * (nivel clásico `haiku`/`sonnet`/`opus`, `auto`/`defecto`, o slug con sufijo `-low`/`-medium`/`-high`/`-xhigh`).
+ */
+export function esfuerzoDe(iaModelo: any, modeloResuelto?: string | null): string {
+  const crudo = typeof iaModelo === 'string' ? iaModelo.trim() : '';
+  if (Object.hasOwn(ESFUERZO_AGY, crudo)) return ESFUERZO_AGY[crudo];
+  if (ALIAS_GENERICOS.has(crudo)) {
+    return esfuerzoDesdeSufijo(modeloResuelto) || 'medium';
+  }
+  if (crudo && NOMBRE_MODELO.test(crudo)) {
+    return esfuerzoDesdeSufijo(crudo) || 'medium';
+  }
+  return 'low';
+}
+
+/**
+ * Resuelve el modelo AGY:
+ * - Si `iaModelo` es un slug concreto (no `auto`/`defecto`/`haiku`/`sonnet`/`opus`), se usa directamente.
+ * - En otro caso, busca en `config.agy.modelos[iaModelo]` y luego `config.agy.modelo`.
+ */
 export function modeloAgyDe(configAgy: any, iaModelo: any): string | null {
-  const nivel = Object.hasOwn(ESFUERZO_AGY, iaModelo) ? iaModelo : 'haiku';
+  const crudo = typeof iaModelo === 'string' ? iaModelo.trim() : '';
+  if (crudo && !ALIAS_GENERICOS.has(crudo) && !Object.hasOwn(ESFUERZO_AGY, crudo) && NOMBRE_MODELO.test(crudo)) {
+    return crudo;
+  }
+  const nivel = Object.hasOwn(ESFUERZO_AGY, crudo) || ALIAS_GENERICOS.has(crudo) ? crudo : 'haiku';
   const porNivel = typeof configAgy?.modelos?.[nivel] === 'string' ? configAgy.modelos[nivel].trim() : '';
   const general = typeof configAgy?.modelo === 'string' ? configAgy.modelo.trim() : '';
   const elegido = porNivel || general;
@@ -221,10 +284,11 @@ export async function comprobar(programa: any, {
     log('info', `agy comprobar: sin_sesion (versión ${version || '?'})`);
     return { estado: 'sin_sesion', version, motivo: corto(combinado) || 'no se pudo comprobar la cuenta' };
   }
-  const modelos = extraerModelos(m.stdout);
+  const catalogoModelos = extraerCatalogoModelos(m.stdout);
+  const modelos = catalogoModelos.map((x) => x.id);
   if (m.codigo === 0 && (modelos.length > 0 || String(m.stdout || '').trim().length > 0)) {
     log('info', `agy comprobar: ok (versión ${version || '?'})`);
-    return { estado: 'ok', version, modelos };
+    return { estado: 'ok', version, modelos, catalogoModelos };
   }
   log('info', `agy comprobar: desconocido (versión ${version || '?'})`);
   return { estado: 'desconocido', version, motivo: corto(combinado) || 'no se pudo comprobar la cuenta' };
@@ -300,10 +364,11 @@ export async function preguntar(opciones: {
   }
 
   const clavePj = typeof pj === 'string' ? pj.trim() : '';
-  if (nueva === true && clavePj) memBorrar(memoria, clavePj);
-  const convPrevio = !nueva && clavePj ? memObtener(memoria, clavePj) : null;
-  const effort = esfuerzoDe(iaModelo);
   const modelo = modeloAgyDe(configAgy, iaModelo);
+  const effort = esfuerzoDe(iaModelo, modelo);
+  const claveMem = clavePj ? `${clavePj}|${modelo || 'default'}` : '';
+  if (nueva === true && claveMem) memBorrar(memoria, claveMem);
+  const convPrevio = !nueva && claveMem ? memObtener(memoria, claveMem) : null;
   const promptCompleto = `${sistema}\n\n---\n\n${entrada}`;
   const stdinJson = `${JSON.stringify({ event: 'user', message: { role: 'user', content: promptCompleto } })}\n`;
   const envLimpio = entorno(env);
@@ -347,7 +412,7 @@ export async function preguntar(opciones: {
 
   let res = evaluar(intento);
   if (!res.ok && convPrevio && !['tiempo', 'sin_instalar', 'sin_sesion', 'limite'].includes((res as any).tipo)) {
-    if (clavePj) memBorrar(memoria, clavePj);
+    if (claveMem) memBorrar(memoria, claveMem);
     if (tiempoMax - (Date.now() - t0) > 0) {
       intento = await correr(null);
       res = evaluar(intento);
@@ -357,7 +422,7 @@ export async function preguntar(opciones: {
   const ms = Date.now() - t0;
   if (res.ok) {
     const okRes = res as { ok: true; texto: string; conversationId: string | null };
-    if (clavePj && okRes.conversationId) memGuardar(memoria, clavePj, okRes.conversationId);
+    if (claveMem && okRes.conversationId) memGuardar(memoria, claveMem, okRes.conversationId);
     log('info', `agy ${effort} respondió en ${ms} ms`);
     return { ok: true, texto: okRes.texto, ms };
   }

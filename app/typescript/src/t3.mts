@@ -1,6 +1,7 @@
 // Motor T3 Code (`t3` / `t3.cmd`). Conecta con el servidor local de T3 Code exclusivamente a través de proceso.mjs
 // (sin lanzar procesos directamente ni usar red propia). Mantiene un `threadId` por personaje en memoria, soporta vinculación
 // de proyecto (`vincularProyecto`) y despeja la carpeta de trabajo antes de cada turno.
+import * as fsReal from 'node:fs';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +19,7 @@ import {
 
 export const TIEMPO_T3 = 360_000;
 const ERROR_SERVIDOR = /no running t3 code server|start t3 code|econnrefused|server.*not running|cannot connect.*t3/i;
-const ERROR_SIN_PROYECTO = /not a project|ProjectNotFound|ThreadProjectNotFoundError/i;
+const ERROR_SIN_PROYECTO = /no t3 code project matches|not a project|ProjectNotFound|ThreadProjectNotFoundError/i;
 const ERROR_HILO_PERDIDO = /thread.*not found|ThreadNotFound|unknown thread|no such thread/i;
 const ERROR_SESION = /not logged in|unauthorized|401|authentication|sign in|login required/i;
 const ERROR_LIMITE = /quota|rate limit|usage limit|limit reached|too many requests|overloaded|429/i;
@@ -68,9 +69,270 @@ export function entorno(env = process.env) {
   return limpiarEntorno(env);
 }
 
-function argsBaseDir(configT3: any): string[] {
-  const baseDir = typeof configT3?.baseDir === 'string' ? configT3.baseDir.trim() : '';
+function homeDe(env: any = process.env): string {
+  return env?.USERPROFILE || env?.HOME || homedir();
+}
+
+function expandirHome(ruta: any, env: any = process.env): string {
+  const r = typeof ruta === 'string' ? ruta.trim() : '';
+  if (!r) return '';
+  if (r === '~') return homeDe(env);
+  if (r.startsWith('~/') || r.startsWith('~\\')) return join(homeDe(env), r.slice(2));
+  return r;
+}
+
+function argsBaseDir(configT3: any, env: any = process.env): string[] {
+  const baseDir = expandirHome(configT3?.baseDir, env);
   return baseDir ? ['--base-dir', baseDir] : [];
+}
+
+function esFavoritoT3(favorites: any, instanceId: string, slug: string): boolean {
+  if (!favorites) return false;
+  const compuesto = `${instanceId}/${slug}`;
+  const compuestoDos = `${instanceId}:${slug}`;
+  if (Array.isArray(favorites)) {
+    for (const f of favorites) {
+      if (typeof f === 'string') {
+        const t = f.trim();
+        if (t === slug || t === compuesto || t === compuestoDos) return true;
+      } else if (f && typeof f === 'object') {
+        const fSlug = String(f.slug || f.model || f.modelSlug || f.id || '').trim();
+        const fProv = String(f.instanceId || f.provider || f.providerId || '').trim();
+        if (fSlug === compuesto || fSlug === compuestoDos) return true;
+        if (fSlug === slug && (!fProv || fProv === instanceId)) return true;
+      }
+    }
+    return false;
+  }
+  if (typeof favorites === 'object') {
+    const porInst = favorites[instanceId];
+    if (Array.isArray(porInst)) return porInst.includes(slug) || porInst.includes(compuesto);
+    if (porInst && typeof porInst === 'object') return Boolean(porInst[slug]);
+    if (favorites[compuesto] === true || favorites[slug] === true) return true;
+  }
+  return false;
+}
+
+function extraerLegacyPorDriver(manifest: any): Map<string, Set<string>> {
+  const mapa = new Map<string, Set<string>>();
+  if (!manifest || typeof manifest !== 'object') return mapa;
+  const poner = (driver: string, slug: any) => {
+    const s = typeof slug === 'string' ? slug.trim() : '';
+    if (!driver || !s) return;
+    if (!mapa.has(driver)) mapa.set(driver, new Set());
+    mapa.get(driver)!.add(s);
+  };
+  const revisarLista = (driver: string, lista: any, forzarLegacy = false) => {
+    if (!Array.isArray(lista)) return;
+    for (const m of lista) {
+      if (typeof m === 'string') {
+        if (forzarLegacy) poner(driver, m);
+      } else if (m && typeof m === 'object') {
+        const drv = String(m.driver || m.provider || driver || '').trim();
+        if (forzarLegacy || m.status === 'legacy') poner(drv, m.slug || m.id || m.model);
+      }
+    }
+  };
+  const revisarMapaDrivers = (obj: any) => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+    const saltar = new Set(['version', 'schemaVersion', 'updatedAt', 'models', 'currentModels', 'legacyModels', 'providers', 'drivers']);
+    for (const [drv, entry] of Object.entries<any>(obj)) {
+      if (saltar.has(drv) || !entry || typeof entry !== 'object') continue;
+      if (Array.isArray(entry)) {
+        revisarLista(drv, entry, false);
+      } else {
+        revisarLista(drv, entry.models, false);
+        revisarLista(drv, entry.allModels, false);
+        revisarLista(drv, entry.catalog, false);
+        revisarLista(drv, entry.legacyModels, true);
+        revisarLista(drv, entry.deprecatedModels, true);
+      }
+    }
+  };
+  revisarMapaDrivers(manifest.providers);
+  revisarMapaDrivers(manifest.drivers);
+  revisarMapaDrivers(manifest);
+  if (Array.isArray(manifest.models)) revisarLista('', manifest.models, false);
+  else if (manifest.models && typeof manifest.models === 'object') revisarMapaDrivers(manifest.models);
+  if (manifest.legacyModels && typeof manifest.legacyModels === 'object' && !Array.isArray(manifest.legacyModels)) {
+    for (const [drv, lista] of Object.entries<any>(manifest.legacyModels)) {
+      revisarLista(drv, lista, true);
+    }
+  }
+  return mapa;
+}
+
+function extraerCurrentModelsDeManifest(manifest: any, driver: string): any[] {
+  if (!manifest || typeof manifest !== 'object' || !driver) return [];
+  const revisarEntrada = (entry: any) => {
+    if (!entry) return null;
+    if (Array.isArray(entry)) return entry.filter((m: any) => m?.status !== 'legacy');
+    if (Array.isArray(entry.currentModels)) return entry.currentModels;
+    if (Array.isArray(entry.models)) return entry.models.filter((m: any) => m?.status !== 'legacy');
+    return null;
+  };
+  const deProviders = revisarEntrada(manifest.providers?.[driver]);
+  if (deProviders) return deProviders;
+  const deDrivers = revisarEntrada(manifest.drivers?.[driver]);
+  if (deDrivers) return deDrivers;
+  const directo = revisarEntrada(manifest[driver]);
+  if (directo) return directo;
+  if (manifest.currentModels && typeof manifest.currentModels === 'object') {
+    if (Array.isArray(manifest.currentModels[driver])) return manifest.currentModels[driver];
+    if (Array.isArray(manifest.currentModels)) {
+      return manifest.currentModels.filter((m: any) => (m?.driver || m?.provider) === driver);
+    }
+  }
+  if (Array.isArray(manifest.models)) {
+    return manifest.models.filter((m: any) => (m?.driver || m?.provider) === driver && m?.status !== 'legacy');
+  }
+  if (manifest.models && typeof manifest.models === 'object' && Array.isArray(manifest.models[driver])) {
+    return manifest.models[driver].filter((m: any) => m?.status !== 'legacy');
+  }
+  return [];
+}
+
+function normalizarModelosSuscripcion(crudos: any[], instanceId: string, driver: string, settings: any, legacyPorDriver: Map<string, Set<string>>) {
+  const validos = (Array.isArray(crudos) ? crudos : [])
+    .map((m) => (typeof m === 'string' ? { slug: m, name: m } : m))
+    .filter((m) => m && typeof m === 'object' && typeof (m.slug || m.id) === 'string' && String(m.slug || m.id).trim() !== '')
+    .map((m) => ({
+      slug: String(m.slug || m.id).trim(),
+      name: typeof m.name === 'string' && m.name.trim() ? m.name.trim() : String(m.slug || m.id).trim(),
+      isDefault: m.isDefault === true,
+      isCustom: m.isCustom === true,
+    }));
+  const prefs = settings?.providerModelPreferences?.[instanceId];
+  const ocultos = new Set<string>(Array.isArray(prefs?.hiddenModels) ? prefs.hiddenModels.map((x: any) => String(x).trim()) : []);
+  const legacySet = legacyPorDriver.get(driver) || new Set<string>();
+  const noOcultos = validos.filter((m) => !ocultos.has(m.slug));
+  const filtrados = noOcultos.filter((m) => !legacySet.has(m.slug) || m.isDefault || m.isCustom || esFavoritoT3(settings?.favorites, instanceId, m.slug));
+  const elegidos = filtrados.length > 0 ? filtrados : noOcultos;
+  const vistos = new Set<string>();
+  const salida: Array<{ id: string; nombre: string; porDefecto: boolean }> = [];
+  for (const m of elegidos) {
+    if (vistos.has(m.slug)) continue;
+    vistos.add(m.slug);
+    salida.push({ id: m.slug, nombre: m.name || m.slug, porDefecto: m.isDefault === true });
+  }
+  return salida;
+}
+
+/**
+ * Descubre suscripciones habilitadas y modelos disponibles de T3 Code leyendo en modo solo lectura
+ * `<baseDir>/caches/*.json`, `<baseDir>/userdata/settings.json` y `<baseDir>/userdata/model-manifest.json`.
+ */
+export function leerSuscripcionesT3({
+  configT3,
+  env = process.env,
+  fs = fsReal,
+}: {
+  configT3?: any;
+  env?: Record<string, string | undefined>;
+  fs?: typeof fsReal;
+} = {}) {
+  const baseDir = expandirHome(configT3?.baseDir, env) || join(homeDe(env), '.t3');
+  const leerJsonOpcional = (ruta: string) => {
+    try {
+      const raw = fs.readFileSync(ruta, 'utf8');
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const settings = leerJsonOpcional(join(baseDir, 'userdata', 'settings.json'));
+  const manifest = leerJsonOpcional(join(baseDir, 'userdata', 'model-manifest.json'));
+  const legacyPorDriver = extraerLegacyPorDriver(manifest);
+
+  const suscripciones: Array<{
+    id: string;
+    nombre: string;
+    driver: string;
+    auth: string;
+    modelos: Array<{ id: string; nombre: string; porDefecto: boolean }>;
+  }> = [];
+  const vistas = new Set<string>();
+
+  const dirCaches = join(baseDir, 'caches');
+  let nombresCache: string[] = [];
+  try {
+    const entradas = fs.readdirSync(dirCaches);
+    nombresCache = entradas
+      .map((e: any) => (typeof e === 'string' ? e : e?.name || ''))
+      .filter((n: string) => n.toLowerCase().endsWith('.json'))
+      .sort();
+  } catch {
+    nombresCache = [];
+  }
+
+  for (const nombreArchivo of nombresCache) {
+    const rutaArchivo = join(dirCaches, nombreArchivo);
+    try {
+      const st = fs.statSync(rutaArchivo);
+      if (!st.isFile()) continue;
+    } catch {
+      continue;
+    }
+    const j = leerJsonOpcional(rutaArchivo);
+    if (!j) continue;
+    if (
+      typeof j.instanceId !== 'string' || !j.instanceId.trim()
+      || typeof j.driver !== 'string' || !j.driver.trim()
+      || j.enabled !== true
+      || j.status !== 'ready'
+      || settings?.providerInstances?.[j.instanceId]?.enabled === false
+    ) {
+      continue;
+    }
+    const id = j.instanceId.trim();
+    if (vistas.has(id)) continue;
+    vistas.add(id);
+    const driver = j.driver.trim();
+    const nombre = (typeof j.displayName === 'string' && j.displayName.trim()) ? j.displayName.trim() : id;
+    const auth = (typeof j.auth?.label === 'string' && j.auth.label.trim())
+      ? j.auth.label.trim()
+      : (typeof j.auth?.status === 'string' ? j.auth.status.trim() : '');
+    const modelos = normalizarModelosSuscripcion(j.models, id, driver, settings, legacyPorDriver);
+    suscripciones.push({ id, nombre, driver, auth, modelos });
+  }
+
+  // Fallback si `<baseDir>/caches` no aportó snapshots utilizables: derivar desde settings.json + model-manifest.json
+  if (suscripciones.length === 0 && settings?.providerInstances && typeof settings.providerInstances === 'object') {
+    for (const [idCrudo, inst] of Object.entries<any>(settings.providerInstances)) {
+      const id = String(idCrudo || '').trim();
+      if (!id || vistas.has(id) || !inst || typeof inst !== 'object' || inst.enabled === false) continue;
+      const driver = (typeof inst.driver === 'string' && inst.driver.trim()) ? inst.driver.trim() : id;
+      const nombre = (typeof inst.displayName === 'string' && inst.displayName.trim()) ? inst.displayName.trim() : id;
+      const crudos = extraerCurrentModelsDeManifest(manifest, driver);
+      const modelos = normalizarModelosSuscripcion(crudos, id, driver, settings, legacyPorDriver);
+      vistas.add(id);
+      suscripciones.push({ id, nombre, driver, auth: '', modelos });
+    }
+  }
+
+  const catalogoModelos: Array<{
+    id: string;
+    nombre: string;
+    proveedor: string;
+    etiquetaProveedor: string;
+    modelo: string;
+    porDefecto?: boolean;
+  }> = [];
+  for (const sub of suscripciones) {
+    for (const m of sub.modelos) {
+      catalogoModelos.push({
+        id: `${sub.id}/${m.id}`,
+        nombre: `${sub.nombre} · ${m.nombre}`,
+        proveedor: sub.id,
+        etiquetaProveedor: sub.nombre,
+        modelo: m.id,
+        ...(m.porDefecto ? { porDefecto: true } : {}),
+      });
+    }
+  }
+
+  return { baseDir, suscripciones, catalogoModelos };
 }
 
 function objetivoProyecto(configT3: any, trabajo: any, env: any): { proyecto: string; esDefecto: boolean } {
@@ -153,7 +415,7 @@ export async function vincularProyecto({
   } catch (e) {
     return { ok: false, tipo: 'fallo', detalle: e?.code === 'DATOS' ? 'carpeta de datos no válida' : 'la carpeta de trabajo no es de SnetForever' };
   }
-  const args = ['project', 'add', ...argsBaseDir(configT3), '--title', 'SnetForever', proyecto];
+  const args = ['project', 'add', ...argsBaseDir(configT3, env), '--title', 'SnetForever', proyecto];
   const r = await ejecutar(c, args, { env: entorno(env), tiempoMax, despejar: false });
   if (r.error === 'ENOENT') return { ok: false, tipo: 'sin_instalar', detalle: 't3 no está en este PC' };
   if (r.error) {
@@ -183,12 +445,14 @@ export async function comprobar(programa: any, {
   trabajo,
   env = process.env,
   ejecutar = ejecutarPrograma,
+  fs = fsReal,
   tiempoMax = 15_000,
 }: {
   configT3?: any;
   trabajo?: string;
   env?: Record<string, string | undefined>;
   ejecutar?: typeof ejecutarPrograma;
+  fs?: typeof fsReal;
   tiempoMax?: number;
 } = {}) {
   const c = normalizarPrograma(programa);
@@ -215,8 +479,14 @@ export async function comprobar(programa: any, {
     return { estado: 'desconocido', version, motivo };
   }
 
+  const resultadoOk = () => {
+    const { suscripciones, catalogoModelos } = leerSuscripcionesT3({ configT3, env, fs });
+    const modelos = catalogoModelos.map((m) => m.id);
+    return { estado: 'ok', version, vinculado: true, suscripciones, catalogoModelos, modelos };
+  };
+
   const quedan = Math.max(1000, tiempoMax - (Date.now() - t0));
-  const args = ['thread', 'list', '--json', ...argsBaseDir(configT3), '--project', objetivo.proyecto];
+  const args = ['thread', 'list', '--json', ...argsBaseDir(configT3, env), '--project', objetivo.proyecto];
   const r = await ejecutar(c, args, { env: envLimpio, tiempoMax: quedan, despejar: false });
   if (r.error === 'ENOENT') return { estado: 'sin_instalar', motivo: 't3 no está en este PC' };
   if (r.error) {
@@ -226,7 +496,7 @@ export async function comprobar(programa: any, {
   if (r.tiempo) return { estado: 'desconocido', version, motivo: 'tiempo agotado' };
   if (r.codigo === 0) {
     log('info', `t3 comprobar: ok (versión ${version || '?'})`);
-    return { estado: 'ok', version, vinculado: true };
+    return resultadoOk();
   }
 
   const combinado = `${r.stderr}\n${r.stdout}`.trim();
@@ -247,7 +517,7 @@ export async function comprobar(programa: any, {
       });
       if (vinc.ok) {
         log('info', `t3 comprobar: ok tras vincular (versión ${version || '?'})`);
-        return { estado: 'ok', version, vinculado: true };
+        return resultadoOk();
       }
       if (vinc.tipo === 'servidor_cerrado') {
         return { estado: 'sin_sesion', version, servidorCerrado: true, motivo: vinc.detalle };
@@ -282,6 +552,27 @@ function clasificarFalloT3(r: any, json: any): { tipo: string; detalle: string }
   return { tipo: 'fallo', detalle: 'respuesta ilegible' };
 }
 
+function resolverProveedorModelo({ iaModelo, configT3, env, fs }: { iaModelo?: any; configT3?: any; env?: any; fs?: typeof fsReal }) {
+  if (typeof iaModelo === 'string' && iaModelo.includes('/')) {
+    const idx = iaModelo.indexOf('/');
+    const prov = iaModelo.slice(0, idx).trim();
+    const mod = iaModelo.slice(idx + 1).trim();
+    if (prov && mod) return { proveedor: prov, modelo: mod };
+  }
+  const prov = typeof configT3?.proveedor === 'string' ? configT3.proveedor.trim() : '';
+  const mod = typeof configT3?.modelo === 'string' ? configT3.modelo.trim() : '';
+  if (prov && mod) return { proveedor: prov, modelo: mod };
+  if (prov && !mod) {
+    const { suscripciones } = leerSuscripcionesT3({ configT3, env, fs });
+    const sub = suscripciones.find((s) => s.id === prov);
+    if (sub && sub.modelos.length > 0) {
+      const elegido = sub.modelos.find((m) => m.porDefecto) || sub.modelos[0];
+      return { proveedor: prov, modelo: elegido.id };
+    }
+  }
+  return { proveedor: '', modelo: '' };
+}
+
 /**
  * Envía una pregunta a T3 Code mediante `thread send` (si hay hilo previo y `!nueva`) o `thread start`.
  * Si `thread send` falla porque el hilo ya no existe, limpia la memoria y reintenta una vez con `thread start`.
@@ -299,6 +590,7 @@ export async function preguntar(opciones: {
   memoria?: any;
   ejecutar?: typeof ejecutarPrograma;
   despejar?: typeof despejarTrabajo;
+  fs?: typeof fsReal;
   tiempoMax?: number;
 } = {}, extra?: any) {
   const opts = opciones && typeof opciones === 'object' && 'ruta' in opciones && !('programa' in opciones)
@@ -306,6 +598,7 @@ export async function preguntar(opciones: {
     : (opciones || {});
   const {
     programa,
+    iaModelo,
     sistema = '',
     entrada = '',
     nueva = false,
@@ -316,6 +609,7 @@ export async function preguntar(opciones: {
     memoria = memoriaDefecto,
     ejecutar = ejecutarPrograma,
     despejar = despejarTrabajo,
+    fs = fsReal,
     tiempoMax = TIEMPO_T3,
   } = opts;
   const t0 = Date.now();
@@ -345,14 +639,14 @@ export async function preguntar(opciones: {
   }
 
   const clavePj = typeof pj === 'string' ? pj.trim() : '';
-  if (nueva === true && clavePj) memBorrar(memoria, clavePj);
-  const hiloPrevio = !nueva && clavePj ? memObtener(memoria, clavePj) : null;
+  const { proveedor, modelo } = resolverProveedorModelo({ iaModelo, configT3, env, fs });
+  const claveMem = clavePj ? `${clavePj}|${proveedor || ''}/${modelo || ''}` : '';
+  if (nueva === true && claveMem) memBorrar(memoria, claveMem);
+  const hiloPrevio = !nueva && claveMem ? memObtener(memoria, claveMem) : null;
   const promptCompleto = `${sistema}\n\n---\n\n${entrada}`;
   const envLimpio = entorno(env);
-  const baseArgs = argsBaseDir(configT3);
-  const prov = typeof configT3?.proveedor === 'string' ? configT3.proveedor.trim() : '';
-  const mod = typeof configT3?.modelo === 'string' ? configT3.modelo.trim() : '';
-  const provModArgs = prov && mod ? ['--provider', prov, '--model', mod] : [];
+  const baseArgs = argsBaseDir(configT3, env);
+  const provModArgs = proveedor && modelo ? ['--provider', proveedor, '--model', modelo] : [];
 
   const correr = async (args: string[]) => {
     const quedan = tiempoMax - (Date.now() - t0);
@@ -387,7 +681,7 @@ export async function preguntar(opciones: {
     const hiloPerdido = ERROR_HILO_PERDIDO.test(fail.combinado)
       || !['tiempo', 'sin_instalar', 'sin_sesion', 'sin_vincular', 'limite'].includes(fail.tipo);
     if (hiloPerdido && tiempoMax - (Date.now() - t0) > 0) {
-      if (clavePj) memBorrar(memoria, clavePj);
+      if (claveMem) memBorrar(memoria, claveMem);
       intento = await correr(argsStart);
       res = evaluar(intento);
     }
@@ -396,7 +690,7 @@ export async function preguntar(opciones: {
   const ms = Date.now() - t0;
   if (res.ok) {
     const okRes = res as { ok: true; texto: string; threadId: string | null };
-    if (clavePj && okRes.threadId) memGuardar(memoria, clavePj, okRes.threadId);
+    if (claveMem && okRes.threadId) memGuardar(memoria, claveMem, okRes.threadId);
     log('info', `t3 respondió en ${ms} ms`);
     return { ok: true, texto: okRes.texto, ms };
   }

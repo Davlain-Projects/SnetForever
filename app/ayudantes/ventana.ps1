@@ -10,6 +10,11 @@ $script:valoresServidor = @{}
 $script:ultimoUi = $null
 $script:ventana = $null
 $script:ui = @{}
+$script:agyModeloIds = @('')
+$script:t3SubIds = @('')
+$script:t3ModeloEntries = @(@{ id = ''; proveedor = ''; modelo = '' })
+$script:t3SuscripcionesDatos = @()
+$script:t3CatalogoDatos = @()
 
 $script:CODIGOS_IDIOMA = @('auto', 'es', 'en')
 $script:CODIGOS_MOTOR = @('auto', 'agy', 't3', 'claude', 'codex')
@@ -112,6 +117,24 @@ function NuevoTextBox([int]$x, [int]$y, [int]$w) {
   return $tb
 }
 
+function NuevoComboEditable([int]$x, [int]$y, [int]$w) {
+  $cb = New-Object System.Windows.Forms.ComboBox
+  $cb.DropDownStyle = [System.Windows.Forms.ComboBoxStyle]::DropDown
+  $cb.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+  $cb.BackColor = $script:PALETA.input
+  $cb.ForeColor = $script:PALETA.text
+  $cb.Font = $script:FUENTES.normal
+  $cb.Location = New-Object System.Drawing.Point($x, $y)
+  $cb.Size = New-Object System.Drawing.Size($w, 24)
+  $cb.Add_TextChanged({
+    if (-not $script:actualizandoUi) { $script:camposSucios = $true }
+  })
+  $cb.Add_SelectedIndexChanged({
+    if (-not $script:actualizandoUi) { $script:camposSucios = $true }
+  })
+  return $cb
+}
+
 function NuevoBoton([string]$texto, [bool]$primario, [int]$x, [int]$y, [int]$w, [int]$h = 30) {
   $b = New-Object System.Windows.Forms.Button
   $b.Text = $texto
@@ -165,18 +188,243 @@ function ActualizarTextBoxSeguro([string]$clave, $tb, [string]$valor, [bool]$for
   }
 }
 
+function ResolverValorAgyModelo {
+  $cb = $script:ui.cmbAgyModelo
+  if ($null -eq $cb) { return '' }
+  $idx = $cb.SelectedIndex
+  if ($idx -ge 0 -and $idx -lt $script:agyModeloIds.Count -and $cb.Text -eq [string]$cb.Items[$idx]) {
+    return [string]$script:agyModeloIds[$idx]
+  }
+  $txt = $cb.Text.Trim()
+  if ($txt -eq '') { return '' }
+  for ($i = 0; $i -lt $cb.Items.Count -and $i -lt $script:agyModeloIds.Count; $i++) {
+    if ([string]$cb.Items[$i] -eq $txt) { return [string]$script:agyModeloIds[$i] }
+  }
+  return $txt
+}
+
+function ResolverValorT3Proveedor {
+  $cb = $script:ui.cmbT3Proveedor
+  if ($null -eq $cb) { return '' }
+  $idx = $cb.SelectedIndex
+  if ($idx -ge 0 -and $idx -lt $script:t3SubIds.Count -and $cb.Text -eq [string]$cb.Items[$idx]) {
+    return [string]$script:t3SubIds[$idx]
+  }
+  $txt = $cb.Text.Trim()
+  if ($txt -eq '') { return '' }
+  for ($i = 0; $i -lt $cb.Items.Count -and $i -lt $script:t3SubIds.Count; $i++) {
+    if ([string]$cb.Items[$i] -eq $txt) { return [string]$script:t3SubIds[$i] }
+  }
+  return $txt
+}
+
+function ResolverValorT3Modelo {
+  $provElegido = ResolverValorT3Proveedor
+  $cb = $script:ui.cmbT3Modelo
+  if ($null -eq $cb) { return @{ proveedor = $provElegido; modelo = '' } }
+  $idx = $cb.SelectedIndex
+  if ($idx -ge 0 -and $idx -lt $script:t3ModeloEntries.Count -and $cb.Text -eq [string]$cb.Items[$idx]) {
+    $entry = $script:t3ModeloEntries[$idx]
+    $mVal = [string]$entry.modelo
+    if ($mVal -eq '') { return @{ proveedor = $provElegido; modelo = '' } }
+    $pVal = if ([string]$entry.proveedor -ne '') { [string]$entry.proveedor } else { $provElegido }
+    return @{ proveedor = $pVal; modelo = $mVal }
+  }
+  $txt = $cb.Text.Trim()
+  if ($txt -eq '') { return @{ proveedor = $provElegido; modelo = '' } }
+  for ($i = 0; $i -lt $cb.Items.Count -and $i -lt $script:t3ModeloEntries.Count; $i++) {
+    if ([string]$cb.Items[$i] -eq $txt) {
+      $entry = $script:t3ModeloEntries[$i]
+      $mVal = [string]$entry.modelo
+      if ($mVal -eq '') { return @{ proveedor = $provElegido; modelo = '' } }
+      $pVal = if ([string]$entry.proveedor -ne '') { [string]$entry.proveedor } else { $provElegido }
+      return @{ proveedor = $pVal; modelo = $mVal }
+    }
+  }
+  if ($txt.Contains('/')) {
+    $pos = $txt.IndexOf('/')
+    $pTxt = $txt.Substring(0, $pos).Trim()
+    $mTxt = $txt.Substring($pos + 1).Trim()
+    if ($pTxt -ne '' -and $mTxt -ne '') { return @{ proveedor = $pTxt; modelo = $mTxt } }
+  }
+  return @{ proveedor = $provElegido; modelo = $txt }
+}
+
+function PoblarComboAgyModelos($catalogo, $tx, [string]$valorDeseado) {
+  $cb = $script:ui.cmbAgyModelo
+  if ($null -eq $cb) { return }
+  $etqAuto = TextoSeguro $tx 'modeloAgyAuto' 'Automatico (modelo por defecto de AGY)'
+  $items = New-Object System.Collections.ArrayList
+  $ids = New-Object System.Collections.ArrayList
+  [void]$items.Add($etqAuto)
+  [void]$ids.Add('')
+  $vistos = @{}
+  foreach ($m in @($catalogo)) {
+    if ($null -eq $m) { continue }
+    $id = if ($m -is [string]) { $m.Trim() } else { [string]$m.id }
+    if ([string]::IsNullOrWhiteSpace($id) -or $vistos.ContainsKey($id)) { continue }
+    $vistos[$id] = $true
+    $nom = if ($m -is [string]) { $id } elseif ($m.nombre) { [string]$m.nombre } else { $id }
+    [void]$items.Add($nom)
+    [void]$ids.Add($id)
+  }
+  $cb.Items.Clear()
+  foreach ($it in $items) { [void]$cb.Items.Add([string]$it) }
+  $script:agyModeloIds = @($ids)
+  $deseado = if ($null -ne $valorDeseado) { $valorDeseado.Trim() } else { '' }
+  if ($deseado -eq '') {
+    $cb.SelectedIndex = 0
+    return
+  }
+  $idx = -1
+  for ($i = 1; $i -lt $script:agyModeloIds.Count; $i++) {
+    if ([string]$script:agyModeloIds[$i] -eq $deseado) { $idx = $i; break }
+  }
+  if ($idx -ge 0) {
+    $cb.SelectedIndex = $idx
+  } else {
+    $cb.SelectedIndex = -1
+    $cb.Text = $deseado
+  }
+}
+
+function PoblarComboT3Suscripciones($suscripciones, $tx, [string]$provDeseado) {
+  $cb = $script:ui.cmbT3Proveedor
+  if ($null -eq $cb) { return }
+  $etqAuto = TextoSeguro $tx 't3SuscripcionAuto' 'Automatica (por defecto de T3 Code)'
+  $tplUno = TextoSeguro $tx 't3ModeloUno' '1 modelo'
+  $tplVarios = TextoSeguro $tx 't3ModelosVarios' '%n modelos'
+  $items = New-Object System.Collections.ArrayList
+  $ids = New-Object System.Collections.ArrayList
+  [void]$items.Add($etqAuto)
+  [void]$ids.Add('')
+  $vistos = @{}
+  foreach ($s in @($suscripciones)) {
+    if ($null -eq $s) { continue }
+    $sId = [string]$s.id
+    if ([string]::IsNullOrWhiteSpace($sId) -or $vistos.ContainsKey($sId)) { continue }
+    $vistos[$sId] = $true
+    $sNom = if ($s.nombre) { [string]$s.nombre } else { $sId }
+    $cnt = if ($null -ne $s.modelos) { @($s.modelos).Count } else { 0 }
+    if ($cnt -gt 0) {
+      $suf = if ($cnt -eq 1) { $tplUno } else { $tplVarios.Replace('%n', [string]$cnt) }
+      $etq = "$sNom ($suf)"
+    } else {
+      $etq = $sNom
+    }
+    [void]$items.Add($etq)
+    [void]$ids.Add($sId)
+  }
+  $cb.Items.Clear()
+  foreach ($it in $items) { [void]$cb.Items.Add([string]$it) }
+  $script:t3SubIds = @($ids)
+  $deseado = if ($null -ne $provDeseado) { $provDeseado.Trim() } else { '' }
+  if ($deseado -eq '') {
+    $cb.SelectedIndex = 0
+    return
+  }
+  $idx = -1
+  for ($i = 1; $i -lt $script:t3SubIds.Count; $i++) {
+    if ([string]$script:t3SubIds[$i] -eq $deseado) { $idx = $i; break }
+  }
+  if ($idx -ge 0) {
+    $cb.SelectedIndex = $idx
+  } else {
+    $cb.SelectedIndex = -1
+    $cb.Text = $deseado
+  }
+}
+
+function PoblarComboT3Modelos([string]$provId, $tx, [string]$modeloDeseado) {
+  $cb = $script:ui.cmbT3Modelo
+  if ($null -eq $cb) { return }
+  $prov = if ($null -ne $provId) { $provId.Trim() } else { '' }
+  $items = New-Object System.Collections.ArrayList
+  $entries = New-Object System.Collections.ArrayList
+  if ($prov -ne '') {
+    $etqDef = TextoSeguro $tx 't3ModeloPorDefectoSuscripcion' 'Por defecto de la suscripcion'
+    [void]$items.Add($etqDef)
+    [void]$entries.Add(@{ id = ''; proveedor = $prov; modelo = '' })
+    foreach ($s in @($script:t3SuscripcionesDatos)) {
+      if ($null -eq $s -or [string]$s.id -ne $prov) { continue }
+      foreach ($m in @($s.modelos)) {
+        if ($null -eq $m) { continue }
+        $mId = [string]$m.id
+        if ([string]::IsNullOrWhiteSpace($mId)) { continue }
+        $mNom = if ($m.nombre) { [string]$m.nombre } else { $mId }
+        [void]$items.Add($mNom)
+        [void]$entries.Add(@{ id = $mId; proveedor = $prov; modelo = $mId })
+      }
+      break
+    }
+  } else {
+    $etqAuto = TextoSeguro $tx 't3ModeloAuto' 'Automatico'
+    [void]$items.Add($etqAuto)
+    [void]$entries.Add(@{ id = ''; proveedor = ''; modelo = '' })
+    if ($script:t3CatalogoDatos.Count -gt 0) {
+      foreach ($m in @($script:t3CatalogoDatos)) {
+        if ($null -eq $m) { continue }
+        $mId = [string]$m.id
+        $mMod = if ($m.modelo) { [string]$m.modelo } else { $mId }
+        $mProv = if ($m.proveedor) { [string]$m.proveedor } else { '' }
+        if ([string]::IsNullOrWhiteSpace($mMod)) { continue }
+        $mNom = if ($m.nombre) { [string]$m.nombre } else { $mId }
+        [void]$items.Add($mNom)
+        [void]$entries.Add(@{ id = $mId; proveedor = $mProv; modelo = $mMod })
+      }
+    } else {
+      $sep = [char]0x00B7
+      foreach ($s in @($script:t3SuscripcionesDatos)) {
+        if ($null -eq $s) { continue }
+        $sId = [string]$s.id
+        $sNom = if ($s.nombre) { [string]$s.nombre } else { $sId }
+        foreach ($m in @($s.modelos)) {
+          if ($null -eq $m) { continue }
+          $mId = [string]$m.id
+          if ([string]::IsNullOrWhiteSpace($mId)) { continue }
+          $mNom = if ($m.nombre) { [string]$m.nombre } else { $mId }
+          [void]$items.Add("$sNom $sep $mNom")
+          [void]$entries.Add(@{ id = "$sId/$mId"; proveedor = $sId; modelo = $mId })
+        }
+      }
+    }
+  }
+  $cb.Items.Clear()
+  foreach ($it in $items) { [void]$cb.Items.Add([string]$it) }
+  $script:t3ModeloEntries = @($entries)
+  $deseado = if ($null -ne $modeloDeseado) { $modeloDeseado.Trim() } else { '' }
+  if ($deseado -eq '') {
+    $cb.SelectedIndex = 0
+    return
+  }
+  $idx = -1
+  for ($i = 1; $i -lt $script:t3ModeloEntries.Count; $i++) {
+    $e = $script:t3ModeloEntries[$i]
+    if ([string]$e.modelo -eq $deseado -or [string]$e.id -eq $deseado) {
+      if ($prov -eq '' -or [string]$e.proveedor -eq $prov) { $idx = $i; break }
+    }
+  }
+  if ($idx -ge 0) {
+    $cb.SelectedIndex = $idx
+  } else {
+    $cb.SelectedIndex = -1
+    $cb.Text = $deseado
+  }
+}
+
 function RecogerConfigMotores {
+  $t3Sel = ResolverValorT3Modelo
   return @{
     agy = @{
       ruta = $script:ui.txtAgyRuta.Text.Trim()
-      modelo = $script:ui.txtAgyModelo.Text.Trim()
+      modelo = ResolverValorAgyModelo
     }
     t3 = @{
       ruta = $script:ui.txtT3Ruta.Text.Trim()
       baseDir = $script:ui.txtT3BaseDir.Text.Trim()
       proyecto = $script:ui.txtT3Proyecto.Text.Trim()
-      proveedor = $script:ui.txtT3Proveedor.Text.Trim()
-      modelo = $script:ui.txtT3Modelo.Text.Trim()
+      proveedor = [string]$t3Sel.proveedor
+      modelo = [string]$t3Sel.modelo
     }
     claude = @{
       ruta = $script:ui.txtClaudeRuta.Text.Trim()
@@ -234,7 +482,7 @@ function ReorganizarVentana {
   $script:ui.btnActualizar.Width = [Math]::Max($btnAncho, ($ancho - 16) - $xUlt)
 
   $script:ui.txtAgyRuta.Width = $anchoInput
-  $script:ui.txtAgyModelo.Width = $anchoInput
+  $script:ui.cmbAgyModelo.Width = $anchoInput
   $script:ui.lblAgyHint.Width = $anchoInput
 
   $script:ui.txtT3Ruta.Width = $anchoInput
@@ -242,10 +490,10 @@ function ReorganizarVentana {
   $script:ui.lblT3Proyecto.Location = New-Object System.Drawing.Point($xMitad, 118)
   $script:ui.txtT3Proyecto.Location = New-Object System.Drawing.Point($xMitad, 138)
   $script:ui.txtT3Proyecto.Width = $anchoMitad
-  $script:ui.txtT3Proveedor.Width = $anchoMitad
+  $script:ui.cmbT3Proveedor.Width = $anchoMitad
   $script:ui.lblT3Modelo.Location = New-Object System.Drawing.Point($xMitad, 170)
-  $script:ui.txtT3Modelo.Location = New-Object System.Drawing.Point($xMitad, 190)
-  $script:ui.txtT3Modelo.Width = $anchoMitad
+  $script:ui.cmbT3Modelo.Location = New-Object System.Drawing.Point($xMitad, 190)
+  $script:ui.cmbT3Modelo.Width = $anchoMitad
   $script:ui.lblT3Hint.Width = $anchoInput
 
   $script:ui.txtClaudeRuta.Width = $anchoInput
@@ -380,8 +628,8 @@ function Inicializar-VentanaConfig {
   $lblAgyRuta = NuevoLabel 'Ruta ejecutable (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 68
   $txtAgyRuta = NuevoTextBox 16 86 608
   $lblAgyModelo = NuevoLabel 'Modelo por defecto (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 118
-  $txtAgyModelo = NuevoTextBox 16 136 608
-  $cardAgy.Controls.AddRange(@($lblAgyTitulo, $pillAgy, $lblAgyVer, $lblAgyHint, $lblAgyRuta, $txtAgyRuta, $lblAgyModelo, $txtAgyModelo))
+  $cmbAgyModelo = NuevoComboEditable 16 136 608
+  $cardAgy.Controls.AddRange(@($lblAgyTitulo, $pillAgy, $lblAgyVer, $lblAgyHint, $lblAgyRuta, $txtAgyRuta, $lblAgyModelo, $cmbAgyModelo))
 
   # ---------- 3B. T3 Code Card ----------
   $cardT3 = NuevaTarjeta 266
@@ -395,27 +643,41 @@ function Inicializar-VentanaConfig {
   $txtT3BaseDir = NuevoTextBox 16 138 296
   $lblT3Proyecto = NuevoLabel 'Proyecto (carpeta)' $script:FUENTES.pequena $script:PALETA.muted 328 118
   $txtT3Proyecto = NuevoTextBox 328 138 296
-  $lblT3Proveedor = NuevoLabel 'Proveedor (opcional)' $script:FUENTES.pequena $script:PALETA.muted 16 170
-  $txtT3Proveedor = NuevoTextBox 16 190 296
-  $lblT3Modelo = NuevoLabel 'Modelo (opcional)' $script:FUENTES.pequena $script:PALETA.muted 328 170
-  $txtT3Modelo = NuevoTextBox 328 190 296
+  $lblT3Proveedor = NuevoLabel 'Suscripcion habilitada' $script:FUENTES.pequena $script:PALETA.muted 16 170
+  $cmbT3Proveedor = NuevoComboEditable 16 190 296
+  $lblT3Modelo = NuevoLabel 'Modelo disponible' $script:FUENTES.pequena $script:PALETA.muted 328 170
+  $cmbT3Modelo = NuevoComboEditable 328 190 296
+  $cmbT3Proveedor.Add_SelectedIndexChanged({
+    if ($script:actualizandoUi) { return }
+    $script:camposSucios = $true
+    $provId = ResolverValorT3Proveedor
+    $txActual = if ($null -ne $script:ultimoUi) { $script:ultimoUi.textos } else { $null }
+    $prev = $script:actualizandoUi
+    $script:actualizandoUi = $true
+    try {
+      PoblarComboT3Modelos $provId $txActual ''
+    } finally {
+      $script:actualizandoUi = $prev
+    }
+  })
   $btnVincularT3 = NuevoBoton 'Vincular T3 Code' $true 16 224 190 30
   $btnVincularT3.Add_Click({
     $script:camposSucios = $false
+    $t3Sel = ResolverValorT3Modelo
     EnviarUi @{
       accion = 'vincular_t3'
       ruta = $script:ui.txtT3Ruta.Text.Trim()
       baseDir = $script:ui.txtT3BaseDir.Text.Trim()
       proyecto = $script:ui.txtT3Proyecto.Text.Trim()
-      proveedor = $script:ui.txtT3Proveedor.Text.Trim()
-      modelo = $script:ui.txtT3Modelo.Text.Trim()
+      proveedor = [string]$t3Sel.proveedor
+      modelo = [string]$t3Sel.modelo
     }
   })
   $cardT3.Controls.AddRange(@(
     $lblT3Titulo, $pillT3, $lblT3Ver, $lblT3Hint,
     $lblT3Ruta, $txtT3Ruta,
     $lblT3BaseDir, $txtT3BaseDir, $lblT3Proyecto, $txtT3Proyecto,
-    $lblT3Proveedor, $txtT3Proveedor, $lblT3Modelo, $txtT3Modelo,
+    $lblT3Proveedor, $cmbT3Proveedor, $lblT3Modelo, $cmbT3Modelo,
     $btnVincularT3
   ))
 
@@ -519,11 +781,11 @@ function Inicializar-VentanaConfig {
     btnComprobar = $btnComprobar; btnProbar = $btnProbar; pnlBanner = $pnlBanner; lblBanner = $lblBanner
     cardAgy = $cardAgy; lblAgyTitulo = $lblAgyTitulo; pillAgy = $pillAgy; lblAgyVer = $lblAgyVer
     lblAgyHint = $lblAgyHint; lblAgyRuta = $lblAgyRuta; txtAgyRuta = $txtAgyRuta
-    lblAgyModelo = $lblAgyModelo; txtAgyModelo = $txtAgyModelo
+    lblAgyModelo = $lblAgyModelo; cmbAgyModelo = $cmbAgyModelo
     cardT3 = $cardT3; lblT3Titulo = $lblT3Titulo; pillT3 = $pillT3; lblT3Ver = $lblT3Ver
     lblT3Hint = $lblT3Hint; lblT3Ruta = $lblT3Ruta; txtT3Ruta = $txtT3Ruta
     lblT3BaseDir = $lblT3BaseDir; txtT3BaseDir = $txtT3BaseDir; lblT3Proyecto = $lblT3Proyecto; txtT3Proyecto = $txtT3Proyecto
-    lblT3Proveedor = $lblT3Proveedor; txtT3Proveedor = $txtT3Proveedor; lblT3Modelo = $lblT3Modelo; txtT3Modelo = $txtT3Modelo
+    lblT3Proveedor = $lblT3Proveedor; cmbT3Proveedor = $cmbT3Proveedor; lblT3Modelo = $lblT3Modelo; cmbT3Modelo = $cmbT3Modelo
     btnVincularT3 = $btnVincularT3
     cardClaude = $cardClaude; lblClaudeTitulo = $lblClaudeTitulo; pillClaude = $pillClaude; lblClaudeVer = $lblClaudeVer
     lblClaudeHint = $lblClaudeHint; lblClaudeRuta = $lblClaudeRuta; txtClaudeRuta = $txtClaudeRuta
@@ -652,8 +914,8 @@ function Aplicar-EstadoVentana($datos) {
     $script:ui.lblAgyModelo.Text = TextoSeguro $tx 'campoModeloAgy' 'Modelo por defecto (opcional)'
     $script:ui.lblT3BaseDir.Text = TextoSeguro $tx 'campoBaseDirT3' 'Carpeta base (~/.t3)'
     $script:ui.lblT3Proyecto.Text = TextoSeguro $tx 'campoProyectoT3' 'Proyecto (SnetForever)'
-    $script:ui.lblT3Proveedor.Text = TextoSeguro $tx 'campoProveedorT3' 'Proveedor (opcional)'
-    $script:ui.lblT3Modelo.Text = TextoSeguro $tx 'campoModeloT3' 'Modelo (opcional)'
+    $script:ui.lblT3Proveedor.Text = TextoSeguro $tx 'campoProveedorT3' 'Suscripcion habilitada'
+    $script:ui.lblT3Modelo.Text = TextoSeguro $tx 'campoModeloT3' 'Modelo disponible'
     $script:ui.btnVincularT3.Text = if ($vinculandoT3) { TextoSeguro $tx 'vinculandoT3Btn' 'Vinculando...' } else { TextoSeguro $tx 'vincularT3Btn' 'Vincular T3 Code' }
     $script:ui.btnVincularT3.Enabled = (-not $vinculandoT3)
 
@@ -687,14 +949,37 @@ function Aplicar-EstadoVentana($datos) {
     if ($null -ne $datos.motores) {
       if ($null -ne $datos.motores.agy) {
         ActualizarTextBoxSeguro 'agy.ruta' $script:ui.txtAgyRuta ([string]$datos.motores.agy.ruta) $forzar
-        ActualizarTextBoxSeguro 'agy.modelo' $script:ui.txtAgyModelo ([string]$datos.motores.agy.modelo) $forzar
+        $srvAgyMod = [string]$datos.motores.agy.modelo
+        $antAgyMod = if ($script:valoresServidor.ContainsKey('agy.modelo')) { [string]$script:valoresServidor['agy.modelo'] } else { $null }
+        $cambioAgyMod = ($antAgyMod -ne $srvAgyMod)
+        $script:valoresServidor['agy.modelo'] = $srvAgyMod
+        $deseadoAgyMod = if ($forzar -or -not $script:uiInicializada -or ($cambioAgyMod -and -not $script:ui.cmbAgyModelo.Focused)) { $srvAgyMod } else { ResolverValorAgyModelo }
+        $catAgy = if ($null -ne $datos.motores.agy.catalogoModelos) { @($datos.motores.agy.catalogoModelos) } elseif ($null -ne $datos.motores.agy.modelos) { @($datos.motores.agy.modelos) } else { @() }
+        PoblarComboAgyModelos $catAgy $tx $deseadoAgyMod
       }
       if ($null -ne $datos.motores.t3) {
         ActualizarTextBoxSeguro 't3.ruta' $script:ui.txtT3Ruta ([string]$datos.motores.t3.ruta) $forzar
         ActualizarTextBoxSeguro 't3.baseDir' $script:ui.txtT3BaseDir ([string]$datos.motores.t3.baseDir) $forzar
         ActualizarTextBoxSeguro 't3.proyecto' $script:ui.txtT3Proyecto ([string]$datos.motores.t3.proyecto) $forzar
-        ActualizarTextBoxSeguro 't3.proveedor' $script:ui.txtT3Proveedor ([string]$datos.motores.t3.proveedor) $forzar
-        ActualizarTextBoxSeguro 't3.modelo' $script:ui.txtT3Modelo ([string]$datos.motores.t3.modelo) $forzar
+
+        $script:t3SuscripcionesDatos = if ($null -ne $datos.motores.t3.suscripciones) { @($datos.motores.t3.suscripciones) } else { @() }
+        $script:t3CatalogoDatos = if ($null -ne $datos.motores.t3.catalogoModelos) { @($datos.motores.t3.catalogoModelos) } else { @() }
+
+        $srvT3Prov = [string]$datos.motores.t3.proveedor
+        $antT3Prov = if ($script:valoresServidor.ContainsKey('t3.proveedor')) { [string]$script:valoresServidor['t3.proveedor'] } else { $null }
+        $cambioT3Prov = ($antT3Prov -ne $srvT3Prov)
+        $script:valoresServidor['t3.proveedor'] = $srvT3Prov
+        $deseadoT3Prov = if ($forzar -or -not $script:uiInicializada -or ($cambioT3Prov -and -not $script:ui.cmbT3Proveedor.Focused)) { $srvT3Prov } else { ResolverValorT3Proveedor }
+
+        $srvT3Mod = [string]$datos.motores.t3.modelo
+        $antT3Mod = if ($script:valoresServidor.ContainsKey('t3.modelo')) { [string]$script:valoresServidor['t3.modelo'] } else { $null }
+        $cambioT3Mod = ($antT3Mod -ne $srvT3Mod)
+        $script:valoresServidor['t3.modelo'] = $srvT3Mod
+        $actualT3Sel = ResolverValorT3Modelo
+        $deseadoT3Mod = if ($forzar -or -not $script:uiInicializada -or ($cambioT3Mod -and -not $script:ui.cmbT3Modelo.Focused)) { $srvT3Mod } else { [string]$actualT3Sel.modelo }
+
+        PoblarComboT3Suscripciones $script:t3SuscripcionesDatos $tx $deseadoT3Prov
+        PoblarComboT3Modelos $deseadoT3Prov $tx $deseadoT3Mod
       }
       if ($null -ne $datos.motores.claude) {
         ActualizarTextBoxSeguro 'claude.ruta' $script:ui.txtClaudeRuta ([string]$datos.motores.claude.ruta) $forzar
@@ -735,8 +1020,33 @@ function Aplicar-EstadoVentana($datos) {
   }
 }
 
+function Aplicar-AccionPruebaVentana($m) {
+  $null = Inicializar-VentanaConfig
+  switch ([string]$m.accion) {
+    'seleccionar_agy_modelo' {
+      $i = [int]$m.indice
+      if ($i -ge 0 -and $i -lt $script:ui.cmbAgyModelo.Items.Count) {
+        $script:ui.cmbAgyModelo.SelectedIndex = $i
+      }
+    }
+    'seleccionar_t3_sub' {
+      $i = [int]$m.indice
+      if ($i -ge 0 -and $i -lt $script:ui.cmbT3Proveedor.Items.Count) {
+        $script:ui.cmbT3Proveedor.SelectedIndex = $i
+      }
+    }
+    'seleccionar_t3_modelo' {
+      $i = [int]$m.indice
+      if ($i -ge 0 -and $i -lt $script:ui.cmbT3Modelo.Items.Count) {
+        $script:ui.cmbT3Modelo.SelectedIndex = $i
+      }
+    }
+  }
+}
+
 function Resumen-VentanaPrueba {
   $v = Inicializar-VentanaConfig
+  $t3Sel = ResolverValorT3Modelo
   return @{
     t = 'ventana_lista'
     titulo = [string]$v.Text
@@ -755,6 +1065,10 @@ function Resumen-VentanaPrueba {
       claude = [string]$script:ui.pillClaude.Text
       codex = [string]$script:ui.pillCodex.Text
     }
+    hints = @{
+      agy = [string]$script:ui.lblAgyHint.Text
+      t3 = [string]$script:ui.lblT3Hint.Text
+    }
     colores = @{
       agy = [System.Drawing.ColorTranslator]::ToHtml($script:ui.pillAgy.BackColor)
       t3 = [System.Drawing.ColorTranslator]::ToHtml($script:ui.pillT3.BackColor)
@@ -763,10 +1077,21 @@ function Resumen-VentanaPrueba {
     }
     campos = @{
       agyRuta = [string]$script:ui.txtAgyRuta.Text
-      agyModelo = [string]$script:ui.txtAgyModelo.Text
+      agyModelo = [string](ResolverValorAgyModelo)
       t3BaseDir = [string]$script:ui.txtT3BaseDir.Text
       t3Proyecto = [string]$script:ui.txtT3Proyecto.Text
     }
+    combos = @{
+      agyModeloTexto = [string]$script:ui.cmbAgyModelo.Text
+      agyModelos = @($script:ui.cmbAgyModelo.Items | ForEach-Object { [string]$_ })
+      t3Proveedor = [string]$t3Sel.proveedor
+      t3ProveedorTexto = [string]$script:ui.cmbT3Proveedor.Text
+      t3Suscripciones = @($script:ui.cmbT3Proveedor.Items | ForEach-Object { [string]$_ })
+      t3Modelo = [string]$t3Sel.modelo
+      t3ModeloTexto = [string]$script:ui.cmbT3Modelo.Text
+      t3Modelos = @($script:ui.cmbT3Modelo.Items | ForEach-Object { [string]$_ })
+    }
+    configRecogida = RecogerConfigMotores
   }
 }
 

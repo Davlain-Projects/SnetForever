@@ -32,7 +32,13 @@ test('TEXTOS_APP tiene paridad exacta ES/EN en menú y diccionario completo ui s
       assert.ok(typeof u[k] === 'string' && u[k].length > 0, `${idioma}.ui.${k}`);
     }
     assert.match(u.t3VinculadoOk('SnetForever'), /SnetForever/);
-    assert.match(u.pruebaOk('AGY', 250, 'OK'), /250/);
+    if (idioma === 'es') {
+      assert.equal(u.pruebaOk('AGY', 250, 'OK'), 'Respuesta correcta · AGY · 0,3 s (tiempo total del agente): OK');
+      assert.match(u.t3SuscripcionesHint('Antigravity, Claude'), /Suscripciones habilitadas: Antigravity, Claude/);
+    } else {
+      assert.equal(u.pruebaOk('AGY', 250, 'OK'), 'Reply OK · AGY · 0.3 s (total agent reply time): OK');
+      assert.match(u.t3SuscripcionesHint('Antigravity, Claude'), /Enabled subscriptions: Antigravity, Claude/);
+    }
   }
 });
 

@@ -120,17 +120,27 @@ test('seguridad: ningún estado que no sea exactamente ok elige motor ni hereda 
   assert.equal(elegirMotor({ motor: 'auto' }, proto).error, 'sin_motor');
 });
 
-test('traducirModelo: haiku/sonnet/opus para agy, t3 y claude; rapido/listo para codex', () => {
-  for (const m of ['agy', 't3', 'claude']) {
+test('traducirModelo: slugs directos para agy/t3, haiku/sonnet/opus para claude y rapido/listo para codex', () => {
+  for (const m of ['agy', 't3']) {
     assert.equal(traducirModelo(m, 'haiku'), 'haiku');
     assert.equal(traducirModelo(m, 'sonnet'), 'sonnet');
     assert.equal(traducirModelo(m, 'opus'), 'opus');
-    assert.equal(traducirModelo(m, 'raro'), 'haiku');
+    assert.equal(traducirModelo(m, 'auto'), 'auto');
+    assert.equal(traducirModelo(m, 'defecto'), 'defecto');
+    assert.equal(traducirModelo(m, 'gemini-4-neon-high'), 'gemini-4-neon-high');
+    assert.equal(traducirModelo(m, 'claudeAgent/claude-opus-5-5'), 'claudeAgent/claude-opus-5-5');
+    assert.equal(traducirModelo(m, ''), 'haiku');
+    assert.equal(traducirModelo(m, 'modelo invalido!'), 'haiku');
+    assert.equal(traducirModelo(m, null), 'haiku');
   }
+  assert.equal(traducirModelo('claude', 'haiku'), 'haiku');
+  assert.equal(traducirModelo('claude', 'sonnet'), 'sonnet');
+  assert.equal(traducirModelo('claude', 'opus'), 'opus');
+  assert.equal(traducirModelo('claude', 'gemini-4-neon-high'), 'haiku');
   assert.equal(traducirModelo('codex', 'haiku'), 'rapido');
   assert.equal(traducirModelo('codex', 'sonnet'), 'listo');
   assert.equal(traducirModelo('codex', 'opus'), 'listo');
-  assert.equal(traducirModelo('codex', 'raro'), 'rapido');
+  assert.equal(traducirModelo('codex', 'gemini-4-neon-high'), 'rapido');
 });
 
 test('preguntar despacha a AGY y T3 pasando configAgy, configT3, nueva y pj', async () => {

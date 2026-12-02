@@ -1910,3 +1910,67 @@ test('nucleo despacha a AGY y T3 pasando nueva y pj, y ya no expone APIs de TATI
     await timbres.parar();
   }
 });
+
+test('publicarEstado incluye estado.modelosMotor, estado.modelos (tope 30) y estado.modeloDefectoNombre para AGY y T3', async () => {
+  const timbres = crearTimbres(h.addons, { pulsoMs: { timbre: 15, recibido: 15, vivo: 15 }, raizVolumen: h.raiz });
+  const historial = crearHistorial(h.datos);
+  let cfgActual = { motor: 'agy', agy: { modelo: 'm-02' } };
+  const n = crearNucleo({
+    base: Promise.resolve(BASE),
+    addonsDir: h.addons,
+    timbres,
+    historial,
+    datos: h.datos,
+    raizVolumen: h.raiz,
+    config: () => cfgActual,
+    comprobar: {
+      agy: async () => ({
+        estado: 'ok',
+        catalogoModelos: Array.from({ length: 35 }, (_, i) => ({
+          id: `m-${String(i + 1).padStart(2, '0')}`,
+          nombre: `Model ${i + 1}`,
+        })),
+      }),
+      t3: async () => ({
+        estado: 'ok',
+        suscripciones: [
+          {
+            id: 'claudeAgent',
+            nombre: 'Claude',
+            modelos: [{ id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5', porDefecto: true }],
+          },
+        ],
+        catalogoModelos: [
+          { id: 'claudeAgent/claude-opus-5-5', nombre: 'Claude · Claude Opus 5.5', proveedor: 'claudeAgent', modelo: 'claude-opus-5-5' },
+        ],
+      }),
+      claude: async () => NO,
+      codex: async () => NO,
+    },
+  });
+  try {
+    await n.publicarEstado();
+    const bAgy = leerBuzon(1);
+    assert.equal(bAgy.estado.modelosMotor, 'agy');
+    assert.equal(bAgy.estado.modelos.length, 30);
+    assert.equal(bAgy.estado.modelos[0].id, 'm-01');
+    assert.equal(bAgy.estado.modelos[0].nombre, 'Model 1');
+    assert.equal(bAgy.estado.modeloDefectoNombre, 'Model 2');
+
+    // Cambiar a T3 sin modelo configurado -> omite modeloDefectoNombre
+    cfgActual = { motor: 't3' };
+    await n.publicarEstado();
+    const bT3SinDef = leerBuzon(1);
+    assert.equal(bT3SinDef.estado.modelosMotor, 't3');
+    assert.deepEqual(bT3SinDef.estado.modelos, [{ id: 'claudeAgent/claude-opus-5-5', nombre: 'Claude · Claude Opus 5.5' }]);
+    assert.equal(bT3SinDef.estado.modeloDefectoNombre, undefined);
+
+    // Con config.t3.proveedor y modelo -> incluye modeloDefectoNombre
+    cfgActual = { motor: 't3', t3: { proveedor: 'claudeAgent', modelo: 'claude-opus-5-5' } };
+    await n.publicarEstado();
+    const bT3ConDef = leerBuzon(1);
+    assert.equal(bT3ConDef.estado.modeloDefectoNombre, 'Claude · Claude Opus 5.5');
+  } finally {
+    await timbres.parar();
+  }
+});

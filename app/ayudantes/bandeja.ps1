@@ -312,6 +312,9 @@ function Aplicar([string]$texto) {
       $script:tuvoUi = $true
       Aplicar-EstadoVentana $m.datos
     }
+    'prueba_ui' {
+      if ($Prueba) { Aplicar-AccionPruebaVentana $m }
+    }
     'abrir_ventana' {
       if (-not $Prueba) { Mostrar-VentanaConfig }
     }

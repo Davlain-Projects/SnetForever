@@ -454,6 +454,11 @@ export function textoSinMotor(estados, idioma = 'es') {
   return `${cabeza}: ${resumenEstadosMotores(estados, idioma)}.`;
 }
 
+const formatearSegundos = (ms: any, idioma: 'es' | 'en') => {
+  const s = (Math.max(0, Number(ms) || 0) / 1000).toFixed(1);
+  return idioma === 'es' ? s.replace('.', ',') : s;
+};
+
 // ---------- bandeja, ventana de ajustes y arranque (tarea 20) ----------
 // Todo lo que la app enseña en la bandeja y la ventana de ajustes, en el idioma elegido/detectado. Lo que va al juego (P6) está arriba.
 export const TEXTOS_APP = {
@@ -513,10 +518,17 @@ export const TEXTOS_APP = {
       probandoBtn: 'Probando…',
       campoRuta: 'Ruta del ejecutable (opcional; vacío = buscar automáticamente)',
       campoModeloAgy: 'Modelo por defecto (opcional; vacío = modelo por defecto de AGY)',
+      modeloAgyAuto: 'Automático (modelo por defecto de AGY)',
       campoBaseDirT3: 'Carpeta base (--base-dir, ej. ~/.t3)',
       campoProyectoT3: 'Proyecto (vacío = carpeta de trabajo de SnetForever)',
-      campoProveedorT3: 'Proveedor (opcional)',
-      campoModeloT3: 'Modelo (opcional)',
+      campoProveedorT3: 'Suscripción habilitada',
+      campoModeloT3: 'Modelo disponible',
+      t3SuscripcionAuto: 'Automática (por defecto de T3 Code)',
+      t3ModeloAuto: 'Automático',
+      t3ModeloPorDefectoSuscripcion: 'Por defecto de la suscripción',
+      t3ModeloUno: '1 modelo',
+      t3ModelosVarios: '%n modelos',
+      t3SuscripcionesHint: (lista) => `Vinculado · Suscripciones habilitadas: ${lista}`,
       vincularT3Btn: 'Vincular T3 Code',
       vinculandoT3Btn: 'Vinculando…',
       guardarBtn: 'Guardar ajustes',
@@ -561,8 +573,8 @@ export const TEXTOS_APP = {
       idiomaGuardado: 'Idioma actualizado.',
       t3VinculadoOk: (proyecto) => `T3 Code vinculado correctamente (${proyecto}).`,
       t3VinculadoError: (detalle) => `No se pudo vincular T3 Code: ${detalle}.`,
-      pruebaOk: (motor, ms, texto) => `Prueba correcta · ${motor} (${ms} ms): ${texto}`,
-      pruebaError: (motor, ms, detalle) => `Prueba fallida${motor ? ` · ${motor}` : ''}${ms > 0 ? ` (${ms} ms)` : ''}: ${detalle}`,
+      pruebaOk: (motor, ms, texto) => `Respuesta correcta · ${motor} · ${formatearSegundos(ms, 'es')} s (tiempo total del agente): ${texto}`,
+      pruebaError: (motor, ms, detalle) => `Prueba fallida${motor ? ` · ${motor}` : ''}${ms > 0 ? ` · ${formatearSegundos(ms, 'es')} s` : ''}: ${detalle}`,
       probandoMsg: 'Enviando pregunta de prueba a la IA…',
       vinculandoT3Msg: 'Vinculando proyecto en T3 Code…',
     },
@@ -676,10 +688,17 @@ export const TEXTOS_APP = {
       probandoBtn: 'Testing…',
       campoRuta: 'Executable path (optional; empty = auto-detect)',
       campoModeloAgy: 'Default model (optional; empty = AGY default model)',
+      modeloAgyAuto: 'Automatic (AGY default model)',
       campoBaseDirT3: 'Base directory (--base-dir, e.g. ~/.t3)',
       campoProyectoT3: 'Project (empty = SnetForever workspace)',
-      campoProveedorT3: 'Provider (optional)',
-      campoModeloT3: 'Model (optional)',
+      campoProveedorT3: 'Enabled subscription',
+      campoModeloT3: 'Available model',
+      t3SuscripcionAuto: 'Automatic (T3 Code default)',
+      t3ModeloAuto: 'Automatic',
+      t3ModeloPorDefectoSuscripcion: 'Subscription default',
+      t3ModeloUno: '1 model',
+      t3ModelosVarios: '%n models',
+      t3SuscripcionesHint: (lista) => `Linked · Enabled subscriptions: ${lista}`,
       vincularT3Btn: 'Link T3 Code',
       vinculandoT3Btn: 'Linking…',
       guardarBtn: 'Save settings',
@@ -724,8 +743,8 @@ export const TEXTOS_APP = {
       idiomaGuardado: 'Language updated.',
       t3VinculadoOk: (proyecto) => `T3 Code linked successfully (${proyecto}).`,
       t3VinculadoError: (detalle) => `Could not link T3 Code: ${detalle}.`,
-      pruebaOk: (motor, ms, texto) => `Test passed · ${motor} (${ms} ms): ${texto}`,
-      pruebaError: (motor, ms, detalle) => `Test failed${motor ? ` · ${motor}` : ''}${ms > 0 ? ` (${ms} ms)` : ''}: ${detalle}`,
+      pruebaOk: (motor, ms, texto) => `Reply OK · ${motor} · ${formatearSegundos(ms, 'en')} s (total agent reply time): ${texto}`,
+      pruebaError: (motor, ms, detalle) => `Test failed${motor ? ` · ${motor}` : ''}${ms > 0 ? ` · ${formatearSegundos(ms, 'en')} s` : ''}: ${detalle}`,
       probandoMsg: 'Sending a test prompt to the AI…',
       vinculandoT3Msg: 'Linking project in T3 Code…',
     },

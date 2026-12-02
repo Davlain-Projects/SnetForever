@@ -380,15 +380,28 @@ async function comprobarAmbos(comprobar) {
  * pregunta mínima con el modelo rápido. → {motor, estado, texto, ms}. Sin motor listo no pregunta: estado = «sin_motor»
  * (o el del motor forzado) y el texto dice cómo está cada uno.
  */
-export async function probarIA({ config = {}, comprobar, motor = motorReal, tiempoMax, env, idioma = 'es' } = {}) {
-    const estados = await comprobarAmbos(comprobar);
-    const e = motor.elegirMotor(config, estados, 'haiku');
+export async function probarIA({ config = {}, comprobar, estadosPrevios, reutilizarEstados = false, pj, motor = motorReal, tiempoMax, env, idioma = 'es', } = {}) {
+    let estados = estadosPrevios;
+    let e = estados ? motor.elegirMotor(config, estados, 'haiku') : { error: 'desconocido' };
+    if (!estados || (!reutilizarEstados && e.error)) {
+        estados = await comprobarAmbos(comprobar);
+        e = motor.elegirMotor(config, estados, 'haiku');
+    }
     if (e.error) {
         const texto = e.error === 'sin_motor' ? textoSinMotor(estados, idioma) : String(estados[e.motor]?.motivo || e.error);
         return { motor: e.motor || null, estado: e.error, texto, ms: 0 };
     }
     const t0 = Date.now();
-    const r = await motor.preguntar({ config, estados, iaModelo: 'haiku', sistema: SISTEMA_PRUEBA, entrada: PREGUNTA_PRUEBA, tiempoMax, env });
+    const r = await motor.preguntar({
+        config,
+        estados,
+        iaModelo: 'haiku',
+        sistema: SISTEMA_PRUEBA,
+        entrada: PREGUNTA_PRUEBA,
+        ...(pj ? { pj } : {}),
+        tiempoMax,
+        env,
+    });
     const ms = Number.isFinite(r.ms) ? r.ms : Date.now() - t0;
     if (!r.ok)
         return { motor: r.motor || e.motor, estado: r.tipo || 'fallo', texto: String(r.detalle || ''), ms };
@@ -577,9 +590,17 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             ? 'servidor_cerrado'
             : (typeof info?.estado === 'string' ? info.estado : 'desconocido');
         if (estEfectivo === 'ok') {
-            if (id === 'agy' && Array.isArray(info?.modelos) && info.modelos.length > 0) {
-                const muestra = info.modelos.slice(0, 3).join(', ');
-                return `${T.ui.pistas.ok} (${muestra})`;
+            if (id === 'agy') {
+                const nombres = Array.isArray(info?.catalogoModelos) && info.catalogoModelos.length > 0
+                    ? info.catalogoModelos.slice(0, 3).map((m) => m.nombre || m.id).filter(Boolean)
+                    : (Array.isArray(info?.modelos) ? info.modelos.slice(0, 3) : []);
+                if (nombres.length > 0)
+                    return `${T.ui.pistas.ok} (${nombres.join(', ')})`;
+            }
+            if (id === 't3' && Array.isArray(info?.suscripciones) && info.suscripciones.length > 0) {
+                const nombres = info.suscripciones.map((s) => s.nombre || s.id).filter(Boolean).join(', ');
+                if (nombres)
+                    return T.ui.t3SuscripcionesHint(nombres);
             }
             return T.ui.pistas.ok;
         }
@@ -604,6 +625,9 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         };
         const agyInfo = estado.estados?.agy;
         const t3Info = estado.estados?.t3;
+        const agyCatalogo = Array.isArray(agyInfo?.catalogoModelos)
+            ? agyInfo.catalogoModelos
+            : (Array.isArray(agyInfo?.modelos) ? agyInfo.modelos.map((id) => ({ id, nombre: id })) : []);
         const estadoJuego = captura?.juego === true ? (captura.primerPlano ? 'ok' : 'aviso') : 'inactivo';
         return {
             version: VERSION,
@@ -625,6 +649,7 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
                     ruta: typeof config.agy?.ruta === 'string' ? config.agy.ruta : '',
                     modelo: typeof config.agy?.modelo === 'string' ? config.agy.modelo : '',
                     modelos: Array.isArray(agyInfo?.modelos) ? agyInfo.modelos : [],
+                    catalogoModelos: agyCatalogo,
                 },
                 t3: {
                     ...estMotor('t3'),
@@ -635,6 +660,9 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
                     modelo: typeof config.t3?.modelo === 'string' ? config.t3.modelo : '',
                     vinculado: t3Info?.vinculado === true,
                     servidorCerrado: t3Info?.servidorCerrado === true,
+                    suscripciones: Array.isArray(t3Info?.suscripciones) ? t3Info.suscripciones : [],
+                    catalogoModelos: Array.isArray(t3Info?.catalogoModelos) ? t3Info.catalogoModelos : [],
+                    modelos: Array.isArray(t3Info?.modelos) ? t3Info.modelos : [],
                 },
                 claude: {
                     ...estMotor('claude'),
@@ -736,8 +764,23 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         if (parado)
             return;
         estado.estados = estados;
-        const eleccion = motor.elegirMotor(leerConfig(entorno), estados);
-        const huella = `${MOTORES.map((m) => estados[m].estado).join('|')}|${eleccion.motor || ''}`;
+        const cfgActual = leerConfig(entorno);
+        const eleccion = motor.elegirMotor(cfgActual, estados);
+        const activo = eleccion && !eleccion.error ? eleccion.motor : '';
+        const firmaModelos = activo === 'agy' || activo === 't3'
+            ? [
+                ...(Array.isArray(estados[activo]?.catalogoModelos) ? estados[activo].catalogoModelos.slice(0, 30).map((m) => m.id) : []),
+                '|',
+                activo === 'agy'
+                    ? (cfgActual?.agy?.modelo || '')
+                    : `${cfgActual?.t3?.proveedor || ''}/${cfgActual?.t3?.modelo || ''}`,
+                '|',
+                activo === 't3' && Array.isArray(estados.t3?.suscripciones)
+                    ? estados.t3.suscripciones.map((s) => s.id).join(',')
+                    : '',
+            ].join(',')
+            : '';
+        const huella = `${MOTORES.map((m) => estados[m].estado).join('|')}|${eleccion.motor || ''}|${firmaModelos}`;
         const cambio = huella !== estado.huella;
         estado.huella = huella;
         log('info', `motores: ${MOTORES.map((m) => `${m} ${estados[m].estado}`).join(', ')}`);
@@ -1445,6 +1488,7 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             return;
         }
         app.bandeja?.motor(valor);
+        programasApp.invalidar(valor === 'auto' ? undefined : valor);
         await comprobarMotores();
     }
     // ---------- acciones de la ventana de configuración ----------
@@ -1606,7 +1650,22 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         refrescar();
         try {
             const cfg = leerConfigSeguro();
-            const r = await probarIA({ config: cfg, comprobar: comprobadores, motor, env: envConRutas(cfg), idioma: idiomaActual });
+            const eleccionPrevia = estado.estados ? motor.elegirMotor(cfg, estado.estados, 'haiku') : null;
+            if (!estado.estados || eleccionPrevia?.error) {
+                await comprobarMotores();
+                if (parado)
+                    return;
+            }
+            const r = await probarIA({
+                config: cfg,
+                comprobar: comprobadores,
+                estadosPrevios: estado.estados,
+                reutilizarEstados: true,
+                pj: '__prueba_ui__',
+                motor,
+                env: envConRutas(cfg),
+                idioma: idiomaActual,
+            });
             if (parado)
                 return;
             const nombre = r.motor ? (NOMBRES_MOTOR[r.motor] || r.motor) : '';

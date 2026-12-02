@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { resolverAgy, comprobar, preguntar, parsearStreamAgy, extraerModelos } from '../src/agy.mjs';
+import {
+  resolverAgy,
+  comprobar,
+  preguntar,
+  parsearStreamAgy,
+  extraerModelos,
+  extraerCatalogoModelos,
+  modeloAgyDe,
+  esfuerzoDe,
+} from '../src/agy.mjs';
 import { crearMemoria } from '../src/proceso.mjs';
 
 const TMP = mkdtempSync(join(tmpdir(), 'snf-agy-'));
@@ -83,6 +92,10 @@ test('comprobar: sin programa -> sin_instalar; ok con versión y modelos; sin_se
   assert.equal(ok.estado, 'ok');
   assert.equal(ok.version, '1.5.20');
   assert.deepEqual(ok.modelos, ['gemini-2.5-pro', 'claude-sonnet-4-5']);
+  assert.deepEqual(ok.catalogoModelos, [
+    { id: 'gemini-2.5-pro', nombre: 'gemini-2.5-pro' },
+    { id: 'claude-sonnet-4-5', nombre: 'claude-sonnet-4-5' },
+  ]);
   assert.deepEqual(llamadas, [['--version'], ['models']]);
 
   const sinSesion = await comprobar(PROG, {
@@ -206,7 +219,7 @@ test('preguntar: reutiliza conversation_id por pj, limpia en nueva y reintenta u
   };
 
   await preguntar({ programa: PROG, sistema: 'S', entrada: '1', pj: 'PjA', memoria: mem, ejecutar: ejecutarOk, despejar: noopDespejar });
-  assert.equal(mem.obtener('PjA'), 'conv-abc');
+  assert.equal(mem.obtener('PjA|default'), 'conv-abc');
   assert.ok(!llamadas[0].includes('--conversation'));
 
   await preguntar({ programa: PROG, sistema: 'S', entrada: '2', pj: 'PjA', memoria: mem, ejecutar: ejecutarOk, despejar: noopDespejar });
@@ -243,11 +256,83 @@ test('preguntar: reutiliza conversation_id por pj, limpia en nueva y reintenta u
   assert.equal(intentos, 2);
   assert.ok(retryArgs[0].includes('--conversation'));
   assert.ok(!retryArgs[1].includes('--conversation'));
-  assert.equal(mem.obtener('PjA'), 'conv-new');
+  assert.equal(mem.obtener('PjA|default'), 'conv-new');
 
   // nueva: true limpia memoria
   await preguntar({ programa: PROG, sistema: 'S', entrada: '4', pj: 'PjA', nueva: true, memoria: mem, ejecutar: ejecutarOk, despejar: noopDespejar });
   assert.ok(!llamadas.at(-1).includes('--conversation'));
+});
+
+test('extraerCatalogoModelos parsea líneas tabuladas, salta cabeceras/divisores y soporta JSON', () => {
+  const salida = [
+    'Fetching available models...',
+    '',
+    'ID\tNAME',
+    '──────────────────────────',
+    'gemini-4-neon-high\tGemini 4 Neon (High)',
+    'claude-sonnet-4-6-low\tClaude Sonnet 4.6 (Low)',
+    'gemini-3-pro',
+  ].join('\n');
+  assert.deepEqual(extraerCatalogoModelos(salida), [
+    { id: 'gemini-4-neon-high', nombre: 'Gemini 4 Neon (High)' },
+    { id: 'claude-sonnet-4-6-low', nombre: 'Claude Sonnet 4.6 (Low)' },
+    { id: 'gemini-3-pro', nombre: 'gemini-3-pro' },
+  ]);
+  assert.deepEqual(extraerModelos(salida), ['gemini-4-neon-high', 'claude-sonnet-4-6-low', 'gemini-3-pro']);
+  assert.deepEqual(
+    extraerCatalogoModelos(JSON.stringify([{ id: 'm-1', displayName: 'Model One' }, 'm-2'])),
+    [
+      { id: 'm-1', nombre: 'Model One' },
+      { id: 'm-2', nombre: 'm-2' },
+    ],
+  );
+});
+
+test('modeloAgyDe, esfuerzoDe y memoria por modelo: slugs directos, sufijos y conversación fresca al cambiar de modelo', async () => {
+  assert.equal(modeloAgyDe({ modelo: 'fallback-mod' }, 'gemini-4-neon-high'), 'gemini-4-neon-high');
+  assert.equal(esfuerzoDe('gemini-4-neon-low'), 'low');
+  assert.equal(esfuerzoDe('gemini-4-neon-medium'), 'medium');
+  assert.equal(esfuerzoDe('gemini-4-neon-high'), 'high');
+  assert.equal(esfuerzoDe('gemini-4-neon-xhigh'), 'xhigh');
+  assert.equal(esfuerzoDe('gemini-4-neon'), 'medium');
+
+  assert.equal(modeloAgyDe({ modelo: 'gemini-4-neon-xhigh' }, 'auto'), 'gemini-4-neon-xhigh');
+  assert.equal(esfuerzoDe('auto', 'gemini-4-neon-xhigh'), 'xhigh');
+  assert.equal(esfuerzoDe('defecto', 'gemini-4-neon'), 'medium');
+  assert.equal(esfuerzoDe('auto', null), 'medium');
+
+  const mem = crearMemoria();
+  const llamadas = [];
+  let seq = 0;
+  const fakeEjecutar = async (_c, args) => {
+    llamadas.push(args);
+    seq++;
+    return {
+      codigo: 0,
+      stdout: `${JSON.stringify({ event: 'result', status: 'SUCCESS', response: `R${seq}`, conversation_id: `conv-${seq}` })}\n`,
+      stderr: '',
+      tiempo: false,
+      truncado: false,
+      error: null,
+    };
+  };
+
+  await preguntar({ programa: PROG, iaModelo: 'gemini-4-neon-high', sistema: 'S', entrada: '1', pj: 'Hero', memoria: mem, ejecutar: fakeEjecutar, despejar: noopDespejar });
+  assert.equal(llamadas[0][llamadas[0].indexOf('--model') + 1], 'gemini-4-neon-high');
+  assert.equal(llamadas[0][llamadas[0].indexOf('--effort') + 1], 'high');
+  assert.ok(!llamadas[0].includes('--conversation'));
+
+  // Mismo modelo -> reutiliza conversación
+  await preguntar({ programa: PROG, iaModelo: 'gemini-4-neon-high', sistema: 'S', entrada: '2', pj: 'Hero', memoria: mem, ejecutar: fakeEjecutar, despejar: noopDespejar });
+  assert.equal(llamadas[1][llamadas[1].indexOf('--conversation') + 1], 'conv-1');
+
+  // Cambio de modelo -> conversación nueva sin --conversation
+  await preguntar({ programa: PROG, iaModelo: 'claude-opus-4-6-xhigh', sistema: 'S', entrada: '3', pj: 'Hero', memoria: mem, ejecutar: fakeEjecutar, despejar: noopDespejar });
+  assert.equal(llamadas[2][llamadas[2].indexOf('--model') + 1], 'claude-opus-4-6-xhigh');
+  assert.equal(llamadas[2][llamadas[2].indexOf('--effort') + 1], 'xhigh');
+  assert.ok(!llamadas[2].includes('--conversation'));
+  assert.equal(mem.obtener('Hero|gemini-4-neon-high'), 'conv-2');
+  assert.equal(mem.obtener('Hero|claude-opus-4-6-xhigh'), 'conv-3');
 });
 
 test('preguntar: clasifica tiempo, sin_sesion, limite y fallo', async () => {

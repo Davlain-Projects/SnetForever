@@ -2675,18 +2675,32 @@ test('vincular_t3 guarda config.t3, invoca vincularT3, enseña banner bilingüe 
 
 test('probar_ia_ventana y cambiar_auto_actualizar actualizan el banner y config.actualizaciones.auto', async () => {
   const f = bandejaFalsa();
+  const preguntas = [];
+  let comprobacionesAgy = 0;
   const motor = {
     elegirMotor: () => ({ motor: 'agy', modelo: 'haiku', esfuerzo: null }),
-    preguntar: async () => ({ ok: true, texto: 'OK', ms: 145, motor: 'agy' }),
+    preguntar: async (opts) => {
+      preguntas.push(opts);
+      return { ok: true, texto: 'OK', ms: 1450, motor: 'agy' };
+    },
   };
-  const comprobar = { agy: async () => ({ estado: 'ok', version: '1.5.20' }), t3: async () => NO, claude: async () => NO, codex: async () => NO };
+  const comprobar = {
+    agy: async () => { comprobacionesAgy++; return { estado: 'ok', version: '1.5.20' }; },
+    t3: async () => NO,
+    claude: async () => NO,
+    codex: async () => NO,
+  };
   const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar, motor });
   await app.listo;
+  const antesComp = comprobacionesAgy;
 
   f.alMenu('probar_ia_ventana');
   await hasta(() => f.uis.at(-1).banner?.tipo === 'ok');
+  assert.equal(comprobacionesAgy, antesComp, 'reutiliza estado.estados sin recomprobar si el motor ya está ok');
+  assert.equal(preguntas[0].pj, '__prueba_ui__');
   assert.match(f.uis.at(-1).banner.texto, /AGY \(Antigravity\)/);
-  assert.match(f.uis.at(-1).banner.texto, /145 ms/);
+  assert.match(f.uis.at(-1).banner.texto, /1,4 s/);
+  assert.match(f.uis.at(-1).banner.texto, /tiempo total del agente/);
   assert.match(f.uis.at(-1).banner.texto, /OK/);
 
   f.alMenu('cambiar_auto_actualizar', false);
@@ -2696,6 +2710,38 @@ test('probar_ia_ventana y cambiar_auto_actualizar actualizan el banner y config.
   f.alMenu('cambiar_auto_actualizar', true);
   await hasta(() => f.uis.at(-1).autoActualizar === true);
   assert.equal(configLeida().actualizaciones?.auto, true);
+});
+
+test('elegir_motor a t3 recomprueba, expone suscripciones/modelos en UI y los publica en buzon.lua', async () => {
+  const f = bandejaFalsa();
+  let t3Checks = 0;
+  const comprobar = {
+    agy: async () => NO,
+    t3: async () => {
+      t3Checks++;
+      if (t3Checks === 1) return { estado: 'sin_sesion', servidorCerrado: true, version: '0.1.14' };
+      return {
+        estado: 'ok',
+        version: '0.1.14',
+        vinculado: true,
+        suscripciones: [{ id: 'antigravity', nombre: 'Antigravity', driver: 'antigravity', modelos: [{ id: 'gemini-4-neon', nombre: 'Gemini 4 Neon', porDefecto: true }] }],
+        catalogoModelos: [{ id: 'antigravity/gemini-4-neon', nombre: 'Antigravity · Gemini 4 Neon', proveedor: 'antigravity', etiquetaProveedor: 'Antigravity', modelo: 'gemini-4-neon', porDefecto: true }],
+        modelos: ['antigravity/gemini-4-neon'],
+      };
+    },
+    claude: async () => OK,
+    codex: async () => NO,
+  };
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar });
+  await app.listo;
+  assert.equal(f.uis.at(-1).motores.t3.estado, 'servidor_cerrado');
+
+  f.alMenu('elegir_motor', 't3');
+  await hasta(() => f.uis.at(-1).motores.t3.estado === 'ok' && f.uis.at(-1).motores.t3.suscripciones.length === 1);
+  assert.match(f.uis.at(-1).motores.t3.motivo, /Suscripciones habilitadas: Antigravity/);
+  await app.nucleo.inactivo();
+  assert.match(buzon(1), /modelosMotor\s*=\s*"t3"/);
+  assert.match(buzon(1), /antigravity\/gemini-4-neon/);
 });
 
 test('regresión: las rutas personalizadas config.<motor>.ruta llegan a nucleo -> motor.preguntar y se invalidan al cambiarlas', async () => {
