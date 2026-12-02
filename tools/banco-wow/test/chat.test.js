@@ -1423,14 +1423,13 @@ test('con los cuatro motores el botón sigue «Enviar» e inactivo mientras se e
   }
 });
 
-test('modelos dinámicos: Claude conserva sus 3 niveles clásicos; AGY y T3 usan los nombres de estado.modelos y refrescan la cabecera con SNF_IA_CABECERA', () => {
+test('modelos dinámicos: los 4 motores usan estado.modelos (con respaldo clásico de 3 niveles en Claude si falta) y refrescan la cabecera', () => {
   const m = abierto();
   const sub = () => m.lua(`${MC}.subtitulo:GetText()`);
 
-  // Claude: aunque estadoApp() trajera modelos, mantiene exactamente los 3 niveles clásicos.
+  // Claude sin e.modelos: conserva exactamente los 3 niveles clásicos de respaldo.
   m.lua(`SnetForever.Buzon.estadoApp = function() return {
-    motor = "ok", motorNombre = "claude", modelosMotor = "claude",
-    modelos = {{id = "gemini-4-carbon-high", nombre = "Gemini 4 Carbon (High)"}},
+    motor = "ok", motorNombre = "claude",
   } end`);
   m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
   assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
@@ -1438,9 +1437,49 @@ test('modelos dinámicos: Claude conserva sus 3 niveles clásicos; AGY y T3 usan
     { valor: 'sonnet', texto: 'Más listo (Sonnet)' },
     { valor: 'opus', texto: 'El más capaz (Opus)' },
   ]);
-  assert.equal(m.lua(`${CH}.textoModelo("gemini-4-carbon-high")`), 'Rápido (Haiku)');
+  assert.equal(m.lua(`${CH}.textoModelo("claude-opus-5-5")`), 'Rápido (Haiku)');
+
+  // Claude con e.modelos y modeloDefectoNombre: muestra App (<defecto>) + modelos de Claude.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "claude", modelosMotor = "claude",
+    modeloDefectoNombre = "Claude Opus 5.5",
+    modelos = {
+      {id = "claude-opus-5-5", nombre = "Claude Opus 5.5"},
+      {id = "claude-sonnet-5-5", nombre = "Claude Sonnet 5.5"},
+      {id = "haiku", nombre = "Claude Haiku (Fast)"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'App (Claude Opus 5.5)' },
+    { valor: 'claude-opus-5-5', texto: 'Claude Opus 5.5' },
+    { valor: 'claude-sonnet-5-5', texto: 'Claude Sonnet 5.5' },
+    { valor: 'haiku', texto: 'Claude Haiku (Fast)' },
+  ]);
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claude-opus-5-5")');
+  assert.equal(m.lua(`${CH}.textoModelo("claude-opus-5-5")`), 'Claude Opus 5.5');
+  assert.equal(sub(), 'Motor: Claude · Claude Opus 5.5');
+
+  // Codex con e.modelos: muestra Por defecto de la app + modelos de Codex.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "codex", modelosMotor = "codex",
+    modelos = {
+      {id = "gpt-6.2-sol", nombre = "GPT-6.2-Sol"},
+      {id = "gpt-6.2-astra", nombre = "GPT-6.2-Astra"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'Por defecto de la app' },
+    { valor: 'gpt-6.2-sol', texto: 'GPT-6.2-Sol' },
+    { valor: 'gpt-6.2-astra', texto: 'GPT-6.2-Astra' },
+  ]);
+  assert.equal(sub(), 'Motor: ChatGPT (Codex) · Por defecto de la app');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "gpt-6.2-sol")');
+  assert.equal(sub(), 'Motor: ChatGPT (Codex) · GPT-6.2-Sol');
 
   // AGY: lista App (<defecto>) + modelos válidos (filtra slugs inválidos) y muestra el nombre exacto en cabecera.
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "haiku")');
   m.lua('SnetForeverPJ.ia.motor = "claude"'); // el motor en vivo de la cabecera manda sobre una respuesta vieja
   m.lua(`SnetForever.Buzon.estadoApp = function() return {
     motor = "ok", motorNombre = "agy", modelosMotor = "agy",

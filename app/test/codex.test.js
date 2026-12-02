@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
   resolverCodex, detectarOpciones, argumentos, entorno, comprobar, preguntar, olvidarOpciones, clasificarLogin, nombreModelo, herramientasDe,
-  MODELOS, TIEMPO_RAPIDO, TIEMPO_LISTO, MAX_CUARENTENA, LINEA_MAX,
+  leerCatalogoModelosCodex, MODELOS, TIEMPO_RAPIDO, TIEMPO_LISTO, MAX_CUARENTENA, LINEA_MAX,
 } from '../src/codex.mjs';
 import { carpetaTrabajo, MARCA_TRABAJO } from '../src/rutas.mjs';
 import { textoError } from '../src/textos.mjs';
@@ -396,7 +396,7 @@ test('preguntar sin ejecutable: sin_instalar', async () => {
 });
 
 test('inyección: modelo y config.codex.rapido con " & %PATH% ^ ! y saltos de línea -> fallo, sin lanzar nada', async () => {
-  for (const modelo of ['opus', 'haiku', 'sonnet', '', undefined, 'rapido" & echo INYECTADO>pwned.txt & "', 'RAPIDO', 'rapido ']) {
+  for (const modelo of ['opus', 'haiku', 'sonnet', 'fable', '', undefined, '-m', '--dangerously', '.oculto', '_x', 'rapido" & echo INYECTADO>pwned.txt & "', 'rapido ']) {
     assert.deepEqual(await preguntar(falso, { ...PREGUNTA, modelo }), { ok: false, tipo: 'fallo', detalle: 'modelo no válido' }, String(modelo));
   }
   for (const malo of ['gpt" & echo INYECTADO>pwned.txt & "', '%PATH%', 'a^b', 'a!b', 'a\r\nb', 'gpt\n-c\nx=y']) {
@@ -404,6 +404,73 @@ test('inyección: modelo y config.codex.rapido con " & %PATH% ^ ! y saltos de l�
     assert.deepEqual(r, { ok: false, tipo: 'fallo', detalle: 'nombre de modelo no válido en config.codex' }, JSON.stringify(malo));
   }
   assert.ok(!existsSync(registro), 'no se lanzó nada');
+});
+
+test('leerCatalogoModelosCodex, comprobar, nombreModelo y preguntar con slugs directos y auto/defecto', async () => {
+  const vacio = join(CARPETA, `codex-vacio-${n}`);
+  mkdirSync(vacio, { recursive: true });
+  assert.deepEqual(leerCatalogoModelosCodex({ env: { CODEX_HOME: vacio } }), [
+    { id: 'rapido', nombre: 'Codex (Fast)' },
+    { id: 'listo', nombre: 'Codex (Smarter)' },
+  ]);
+
+  const homeCodex = join(CARPETA, `codex-cache-${n}`);
+  mkdirSync(homeCodex, { recursive: true });
+  writeFileSync(join(homeCodex, 'models_cache.json'), JSON.stringify({
+    models: [
+      { slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list' },
+      { slug: 'gpt-6.2-astra', display_name: 'GPT-6.2-Astra', visibility: 'list' },
+      { slug: 'gpt-reserve', display_name: 'GPT-Reserve', visibility: 'hide' },
+      { slug: '--malo', display_name: 'Malo', visibility: 'list' },
+    ],
+  }));
+  const cat = leerCatalogoModelosCodex({ env: { CODEX_HOME: homeCodex } });
+  assert.deepEqual(cat, [
+    { id: 'gpt-6.2-sol', nombre: 'GPT-6.2-Sol' },
+    { id: 'gpt-6.2-astra', nombre: 'GPT-6.2-Astra' },
+  ]);
+
+  // Sin ninguno marcado como 'list', usa los que no tienen visibility === 'hide'
+  const homeSinList = join(CARPETA, `codex-sinlist-${n}`);
+  mkdirSync(homeSinList, { recursive: true });
+  writeFileSync(join(homeSinList, 'models_cache.json'), JSON.stringify({
+    models: [
+      { slug: 'gpt-6.1-terra', name: 'GPT-6.1 Terra', visibility: 'default' },
+      { slug: 'gpt-oculto', name: 'Oculto', visibility: 'hide' },
+    ],
+  }));
+  assert.deepEqual(leerCatalogoModelosCodex({ env: { CODEX_HOME: homeSinList } }), [
+    { id: 'gpt-6.1-terra', nombre: 'GPT-6.1 Terra' },
+  ]);
+
+  // nombreModelo con fallback a config.codex.modelo, auto/defecto y slugs directos
+  assert.deepEqual(nombreModelo({ codex: { modelo: 'gpt-6.2-sol' } }, 'rapido'), { valido: true, nombre: 'gpt-6.2-sol' });
+  assert.deepEqual(nombreModelo({ codex: { rapido: 'gpt-rapido', modelo: 'gpt-6.2-sol' } }, 'rapido'), { valido: true, nombre: 'gpt-rapido' });
+  assert.deepEqual(nombreModelo({ codex: { modelo: 'gpt-6.2-sol' } }, 'auto'), { valido: true, nombre: 'gpt-6.2-sol' });
+  assert.deepEqual(nombreModelo({}, 'defecto'), { valido: true, nombre: null });
+  assert.deepEqual(nombreModelo({ codex: { modelo: 'gpt-6.1-terra' } }, 'gpt-6.2-astra'), { valido: true, nombre: 'gpt-6.2-astra' });
+
+  // comprobar adjunta catalogoModelos y modelos cuando ok
+  process.env.FALSO_MODO = 'login_chatgpt';
+  const comp = await comprobar(falso, { env: { ...process.env, CODEX_HOME: homeCodex } });
+  assert.equal(comp.estado, 'ok');
+  assert.deepEqual(comp.catalogoModelos, cat);
+  assert.deepEqual(comp.modelos, ['gpt-6.2-sol', 'gpt-6.2-astra']);
+
+  // preguntar con auto (sin modelo -> sin -m, effort medium), auto (con config.codex.modelo) y slug directo
+  delete process.env.FALSO_MODO;
+  const rAutoVacio = await preguntar(falso, { ...PREGUNTA, modelo: 'auto', config: {} });
+  assert.equal(rAutoVacio.ok, true);
+  assert.ok(!lo_apuntado().argv.includes('-m'));
+  assert.deepEqual(lo_apuntado().argv.slice(-3), ['-c', 'model_reasoning_effort=medium', '-']);
+
+  const rAutoCfg = await preguntar(falso, { ...PREGUNTA, modelo: 'defecto', config: { codex: { modelo: 'gpt-6.2-sol' } } });
+  assert.equal(rAutoCfg.ok, true);
+  assert.deepEqual(lo_apuntado().argv.slice(-5), ['-m', 'gpt-6.2-sol', '-c', 'model_reasoning_effort=medium', '-']);
+
+  const rSlug = await preguntar(falso, { ...PREGUNTA, modelo: 'gpt-6.2-astra', config: {} });
+  assert.equal(rSlug.ok, true);
+  assert.deepEqual(lo_apuntado().argv.slice(-5), ['-m', 'gpt-6.2-astra', '-c', 'model_reasoning_effort=medium', '-']);
 });
 
 // ---------- comprobar (codex login status) ----------

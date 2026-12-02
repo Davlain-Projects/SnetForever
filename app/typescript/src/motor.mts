@@ -69,11 +69,14 @@ function avisarMotorRaro(m) {
 }
 
 const SLUG_MODELO = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const SLUG_MODELO_DIRECTO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /**
- * haiku/sonnet/opus (rápido/más listo/el más capaz) -> el nombre de modelo que entiende cada motor.
- * Para AGY y T3 Code se dejan pasar slugs concretos de modelo (p. ej. `gemini-4-neon-high` o `claudeAgent/claude-opus-5-5`)
- * y alias (`auto`, `defecto`). Con Codex, sonnet y opus van al 'listo'. Lo raro -> el seguro y barato.
+ * Traduce el modelo elegido en el juego al identificador que entiende cada motor.
+ * - AGY y T3 Code: aceptan niveles clásicos, `auto`/`defecto` y slugs concretos (incluyendo `proveedor/modelo`).
+ * - Claude Code: acepta `haiku`/`sonnet`/`opus`/`fable`/`auto`/`defecto` y slugs directos (p. ej. `claude-opus-5-5`).
+ * - Codex: traduce `haiku` -> `rapido` y `sonnet`/`opus`/`fable` -> `listo`; deja pasar `auto`/`defecto`, `rapido`/`listo`
+ *   y slugs directos (p. ej. `gpt-6.2-sol`). Lo raro -> el seguro y barato.
  */
 export function traducirModelo(motor, iaModelo) {
   const crudo = typeof iaModelo === 'string' ? iaModelo.trim() : '';
@@ -81,9 +84,14 @@ export function traducirModelo(motor, iaModelo) {
     if (crudo && SLUG_MODELO.test(crudo)) return crudo;
     return 'haiku';
   }
-  const elegido = crudo === 'sonnet' || crudo === 'opus' ? crudo : 'haiku';
-  if (motor === 'codex') return elegido === 'haiku' ? 'rapido' : 'listo';
-  return elegido;
+  if (motor === 'codex') {
+    if (crudo === 'haiku') return 'rapido';
+    if (crudo === 'sonnet' || crudo === 'opus' || crudo === 'fable') return 'listo';
+    if (crudo && SLUG_MODELO_DIRECTO.test(crudo)) return crudo;
+    return 'rapido';
+  }
+  if (crudo && SLUG_MODELO_DIRECTO.test(crudo)) return crudo;
+  return 'haiku';
 }
 
 /**
@@ -212,6 +220,7 @@ export async function preguntar({
         entrada: typeof entrada;
         tiempoMax: typeof tiempoMax;
         config?: any;
+        configClaude?: any;
         herramientas?: any;
         mcp?: any;
       } = { modelo, sistema, entrada, tiempoMax };
@@ -220,8 +229,9 @@ export async function preguntar({
         opciones.entrada = neutralizarError(entrada);
         opciones.config = config;
         if (herramientas?.mcp) opciones.mcp = herramientas.mcp;
-      } else if (herramientas) {
-        opciones.herramientas = herramientas;
+      } else {
+        opciones.configClaude = config?.claude;
+        if (herramientas) opciones.herramientas = herramientas;
       }
       r = await m[motor].preguntar(c, opciones);
     }

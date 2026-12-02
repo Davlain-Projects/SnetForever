@@ -7,7 +7,7 @@ import * as fsReal from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { resolverClaude, detectarOpciones, argumentos, entorno, comprobar, preguntar, olvidarOpciones, clasificarAuth, argumentoValidoCmd, MODELOS, tiempoDe, TIEMPO_HAIKU, TIEMPO_SONNET, TIEMPO_OPUS } from '../src/claude.mjs';
+import { resolverClaude, detectarOpciones, argumentos, entorno, comprobar, preguntar, olvidarOpciones, clasificarAuth, argumentoValidoCmd, MODELOS, esModeloValido, leerCatalogoModelosClaude, tiempoDe, TIEMPO_HAIKU, TIEMPO_SONNET, TIEMPO_OPUS } from '../src/claude.mjs';
 import { leerStreamJson, tiempoConHerramientas, TIEMPO_HERRAMIENTAS, MAX_TURNOS_HERRAMIENTAS, MAX_SALIDA_HERRAMIENTAS, MAX_TEXTO_PAGINA } from '../src/claude.mjs';
 import { asegurarMcpHerramientas, SERVIDOR, HERRAMIENTAS, NOMBRE_SERVIDOR } from '../src/herramientas/config.mjs';
 import { carpetaDatos, carpetaTrabajo, leerConfig, carpetaAddOns, despejarTrabajo, MARCA_TRABAJO } from '../src/rutas.mjs';
@@ -431,27 +431,96 @@ test('opus: «El más capaz» pasa a Claude Code como --model opus (el CLI lo re
   assert.equal(a.argv[a.argv.indexOf('--model') + 1], 'opus');
 });
 
-test('tiempo máximo por modelo: 120 s haiku, 180 s sonnet, 300 s opus; lo raro, el de haiku', () => {
+test('tiempo máximo por modelo: 120 s haiku, 180 s sonnet, 300 s opus/fable (alias o slug); lo raro, el de haiku', () => {
   assert.equal(TIEMPO_HAIKU, 120_000);
   assert.equal(TIEMPO_SONNET, 180_000);
   assert.equal(TIEMPO_OPUS, 300_000);
   assert.equal(tiempoDe('haiku'), TIEMPO_HAIKU);
+  assert.equal(tiempoDe('claude-haiku-5-5'), TIEMPO_HAIKU);
   assert.equal(tiempoDe('sonnet'), TIEMPO_SONNET);
+  assert.equal(tiempoDe('claude-sonnet-5-5'), TIEMPO_SONNET);
   assert.equal(tiempoDe('opus'), TIEMPO_OPUS);
-  for (const raro of ['fable', '', undefined, null, 'OPUS']) assert.equal(tiempoDe(raro), TIEMPO_HAIKU, String(raro));
+  assert.equal(tiempoDe('claude-opus-5-5'), TIEMPO_OPUS);
+  assert.equal(tiempoDe('fable'), TIEMPO_OPUS);
+  assert.equal(tiempoDe('claude-fable-5-2'), TIEMPO_OPUS);
+  for (const raro of ['', undefined, null, 'otro-modelo']) assert.equal(tiempoDe(raro), TIEMPO_HAIKU, String(raro));
 });
 
 // ---------- ronda 1: seguridad ----------
 
-test('modelo: solo haiku, sonnet y opus; cualquier otro valor da fallo sin lanzar nada', async () => {
+test('modelo: acepta alias y slugs válidos; valores inválidos o inyección dan fallo sin lanzar nada', async () => {
   assert.deepEqual(MODELOS, ['haiku', 'sonnet', 'opus']);
-  assert.throws(() => argumentos(TODAS, { ...PARAMS, modelo: 'fable' }), /modelo no válido/);
-  assert.throws(() => argumentos(TODAS, { ...PARAMS, modelo: undefined }), /modelo no válido/);
-  for (const modelo of ['fable', 'OPUS', 'opus ', '', undefined, 'haiku" & echo INYECTADO>pwned.txt & "', 'HAIKU', 'haiku ']) {
+  for (const ok of ['haiku', 'sonnet', 'opus', 'fable', 'claude-opus-5-5', 'claude-haiku-4-5-20251001']) {
+    assert.equal(esModeloValido(ok), true, ok);
+    assert.deepEqual(argumentos(TODAS, { ...PARAMS, modelo: ok }).slice(0, 3), ['-p', '--model', ok]);
+  }
+  for (const malo of ['', undefined, null, '-m', '--dangerously', 'auto', 'defecto', 'opus ', 'haiku ', 'haiku" & echo INYECTADO>pwned.txt & "']) {
+    assert.equal(esModeloValido(malo), false, String(malo));
+    assert.throws(() => argumentos(TODAS, { ...PARAMS, modelo: malo }), /modelo no válido/, String(malo));
+  }
+  for (const modelo of ['-m', '--bad', 'opus ', undefined, 'haiku" & echo INYECTADO>pwned.txt & "', 'haiku ']) {
     const r = await preguntar(falso, { ...PREGUNTA, modelo });
     assert.deepEqual(r, { ok: false, tipo: 'fallo', detalle: 'modelo no válido' }, String(modelo));
   }
   assert.ok(!existsSync(registro), 'no se lanzó nada');
+});
+
+test('leerCatalogoModelosClaude, comprobar y preguntar con slugs reales y configClaude', async () => {
+  const homeVacio = join(CARPETA, `claude-vacio-${n}`);
+  mkdirSync(homeVacio, { recursive: true });
+  const respaldo = leerCatalogoModelosClaude({ env: { USERPROFILE: homeVacio } });
+  assert.deepEqual(respaldo, [
+    { id: 'haiku', nombre: 'Claude Haiku (Fast)' },
+    { id: 'sonnet', nombre: 'Claude Sonnet (Balanced)' },
+    { id: 'opus', nombre: 'Claude Opus (Most capable)' },
+    { id: 'fable', nombre: 'Claude Fable' },
+  ]);
+
+  const homeCache = join(CARPETA, `claude-cache-${n}`);
+  const dirCat = join(homeCache, '.claude', 'cache', 'model-catalog');
+  mkdirSync(dirCat, { recursive: true });
+  writeFileSync(join(dirCat, 'a.badges.json'), JSON.stringify({ fetchedAt: 9999999999999, catalog: { config: { models: [{ id: 'claude-ignorar', name: 'Ignorar', section: 'main' }] } } }));
+  writeFileSync(join(dirCat, 'viejo.json'), JSON.stringify({ fetchedAt: 1000, catalog: { config: { models: [{ id: 'claude-viejo', name: 'Viejo', section: 'main' }] } } }));
+  writeFileSync(join(dirCat, 'nuevo.json'), JSON.stringify({
+    fetchedAt: 2000,
+    catalog: {
+      config: {
+        models: [
+          { id: 'claude-opus-4-6', name: 'Opus 4.6', section: 'overflow' },
+          { id: 'claude-opus-5-5', name: 'Opus 5.5', section: 'main' },
+          { id: 'claude-fable-5-2', name: 'Claude Fable 5.2', section: 'main' },
+          { id: '--malo', name: 'Malo', section: 'main' },
+        ],
+      },
+    },
+  }));
+  const cat = leerCatalogoModelosClaude({ env: { USERPROFILE: homeCache } });
+  assert.deepEqual(cat.slice(0, 3), [
+    { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+    { id: 'claude-fable-5-2', nombre: 'Claude Fable 5.2' },
+    { id: 'claude-opus-4-6', nombre: 'Claude Opus 4.6' },
+  ]);
+  assert.ok(cat.some((m) => m.id === 'haiku') && cat.some((m) => m.id === 'fable'));
+  assert.ok(!cat.some((m) => m.id === '--malo'));
+
+  process.env.FALSO_MODO = 'auth_ok';
+  const comp = await comprobar(falso, { env: { ...process.env, USERPROFILE: homeCache } });
+  assert.equal(comp.estado, 'ok');
+  assert.equal(comp.catalogoModelos[0].id, 'claude-opus-5-5');
+  assert.equal(comp.modelos[0], 'claude-opus-5-5');
+
+  process.env.FALSO_MODO = 'ok';
+  const rSlug = await preguntar(falso, { ...PREGUNTA, modelo: 'claude-opus-5-5' });
+  assert.equal(rSlug.ok, true);
+  assert.equal(lo_apuntado().argv[lo_apuntado().argv.indexOf('--model') + 1], 'claude-opus-5-5');
+
+  const rAuto = await preguntar(falso, { ...PREGUNTA, modelo: 'auto', configClaude: { modelo: 'claude-sonnet-5-5' } });
+  assert.equal(rAuto.ok, true);
+  assert.equal(lo_apuntado().argv[lo_apuntado().argv.indexOf('--model') + 1], 'claude-sonnet-5-5');
+
+  const rDefecto = await preguntar(falso, { ...PREGUNTA, modelo: 'defecto', configClaude: { modelo: '--invalido' } });
+  assert.equal(rDefecto.ok, true);
+  assert.equal(lo_apuntado().argv[lo_apuntado().argv.indexOf('--model') + 1], 'haiku');
 });
 
 test('inyección por modelo con claude.cmd (solo Windows): no se crea ningún archivo y el resultado es fallo', { skip: !WIN }, async () => {
