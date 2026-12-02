@@ -139,12 +139,21 @@ test('la cabecera de la trama lleva r = Buzon.proxima() y c = el cursor del pers
   sinErrores(m);
 });
 
-test('con ia.modelo en opus («El más capaz») el modelo es opus; un valor guardado raro sigue cayendo en haiku', () => {
-  for (const [guardado, esperado] of [['opus', 'opus'], ['fable', 'haiku'], ['OPUS', 'haiku']]) {
+test('ia.modelo admite niveles clásicos, auto y slugs reales; valores guardados inválidos caen en haiku', () => {
+  const validos = ['haiku', 'sonnet', 'opus', 'auto', 'gemini-4-carbon-high', 'claudeAgent/claude-opus-5-5'];
+  for (const guardado of validos) {
     const m = nueva();
     m.lua(`SnetForever.Ajustes.set("ia.modelo", ${JSON.stringify(guardado)})`);
     enviar(m, 'hola');
-    assert.equal(leerMensaje(m).mensaje.modelo, esperado, guardado);
+    assert.equal(leerMensaje(m).mensaje.modelo, guardado, guardado);
+    sinErrores(m);
+  }
+  const invalidos = ['', 'bad model!', 'a;b', 'a'.repeat(97)];
+  for (const guardado of invalidos) {
+    const m = nueva();
+    m.lua(`SnetForeverPJ.ia.modelo = ${JSON.stringify(guardado)}`);
+    enviar(m, 'hola');
+    assert.equal(leerMensaje(m).mensaje.modelo, 'haiku', JSON.stringify(guardado));
     sinErrores(m);
   }
 });
