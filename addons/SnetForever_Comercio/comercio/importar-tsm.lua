@@ -809,19 +809,39 @@ local function leerFuentes(t)
   return true
 end
 
+local function rutaLimpia(t, ruta)
+  if ruta == "" then
+    return ""
+  end
+  local m = t.memoLimpias
+  local v = m[ruta]
+  if v ~= nil then
+    return v
+  end
+  local A = SNF.Arbol
+  v = A and A.limpiarRutaExterna and A.limpiarRutaExterna(ruta) or ruta
+  m[ruta] = v
+  return v
+end
+
 local function leerGrupos(t)
   local O = SNF.Operaciones
   return recorrer(t, t.tablas.grupos, TROZO.leerGrupos, function(ruta, g)
     if type(ruta) ~= "string" then
       return
     end
-    -- Se cuentan todas las claves, como las tiene TSM: también su grupo base («»), que pasa a ser nuestro Grupo Base.
-    t.cuenta.grupos = t.cuenta.grupos + 1
-    if ruta == "" then
-      t.conBase = true
-    else
-      t.rutas[#t.rutas + 1] = ruta
-      if t.existentes[ruta] then
+    local limpia = rutaLimpia(t, ruta)
+    -- Se cuentan todas las claves distintas tras limpiar nombres externos: también el grupo base («»).
+    if limpia == "" then
+      if not t.conBase then
+        t.conBase = true
+        t.cuenta.grupos = t.cuenta.grupos + 1
+      end
+    elseif not t.rutasVistas[limpia] then
+      t.rutasVistas[limpia] = true
+      t.cuenta.grupos = t.cuenta.grupos + 1
+      t.rutas[#t.rutas + 1] = limpia
+      if t.existentes[limpia] then
         t.cuenta.chocan = t.cuenta.chocan + 1
       end
     end
@@ -831,7 +851,7 @@ local function leerGrupos(t)
     end
     for _, tsmTipo in ipairs(ORDEN_TSM) do
       local lista = g[tsmTipo]
-      if type(lista) == "table" and (lista.override == true or ruta == "") then
+      if type(lista) == "table" and (lista.override == true or limpia == "") then
         local tipo = TIPOS_TSM[tsmTipo]
         local nombres, vistos = {}, {}
         for _, n in ipairs(lista) do
@@ -840,8 +860,16 @@ local function leerGrupos(t)
             nombres[#nombres + 1] = n
           end
         end
-        t.overrides[ruta] = t.overrides[ruta] or {}
-        t.overrides[ruta][tipo] = nombres
+        t.overrides[limpia] = t.overrides[limpia] or {}
+        t.overrideFuente[limpia] = t.overrideFuente[limpia] or {}
+        local prev = t.overrideFuente[limpia][tipo]
+        local gana = prev == nil
+          or (ruta == limpia and prev ~= limpia)
+          or ((ruta == limpia) == (prev == limpia) and ruta < prev)
+        if gana then
+          t.overrides[limpia][tipo] = nombres
+          t.overrideFuente[limpia][tipo] = ruta
+        end
       end
     end
   end)
@@ -897,10 +925,11 @@ local function leerObjetos(t)
       t.huella = D.sumar(t.huella, D.par(clave, ruta, memo))
     end
     if type(clave) == "string" and type(ruta) == "string" and ruta ~= "" then
-      t.porRuta[ruta] = (t.porRuta[ruta] or 0) + 1
+      local limpia = rutaLimpia(t, ruta)
+      t.porRuta[limpia] = (t.porRuta[limpia] or 0) + 1
       t.cuenta.objetos = t.cuenta.objetos + 1
       local donde = objetos[clave]
-      if type(donde) == "string" and donde ~= "" and donde ~= ruta then
+      if type(donde) == "string" and donde ~= "" and donde ~= limpia then
         t.cuenta.enOtroGrupo = t.cuenta.enOtroGrupo + 1
       end
     end
@@ -1006,7 +1035,7 @@ local function guardarAntes(t)
   local c, v2 = t.c, t.v2
   local antes = {
     cuando = ahora(), grupos = v2.grupos, objetos = v2.objetos, gruposOps = v2.gruposOps, operaciones = v2.operaciones,
-    fuentes = v2.fuentes, reglas = {}, compra = c.gruposCompra,
+    fuentes = v2.fuentes, reglas = {}, compra = c.gruposCompra, subasta = c.gruposSubasta,
   }
   if type(c.reglas) == "table" then
     for k, regla in pairs(c.reglas) do
@@ -1025,6 +1054,9 @@ local function guardarAntes(t)
   v2.grupos, v2.objetos, v2.gruposOps, v2.operaciones, v2.fuentes = {}, {}, {}, {}, {}
   if c.gruposCompra ~= nil then
     c.gruposCompra = {}
+  end
+  if c.gruposSubasta ~= nil then
+    c.gruposSubasta = {}
   end
   t.existentes = {}
   if SNF.Arbol then
@@ -1074,6 +1106,11 @@ local function apartarHuerfano(t, ruta)
   if type(c.gruposCompra) == "table" and c.gruposCompra[ruta] ~= nil then
     entrada.compra = {[ruta] = c.gruposCompra[ruta]}
     c.gruposCompra[ruta] = nil
+    algo = true
+  end
+  if type(c.gruposSubasta) == "table" and c.gruposSubasta[ruta] ~= nil then
+    entrada.subasta = {[ruta] = c.gruposSubasta[ruta]}
+    c.gruposSubasta[ruta] = nil
     algo = true
   end
   if algo then
@@ -1357,10 +1394,13 @@ local function escribirObjetos(t)
   local hechos = 0
   local fin = recorrer(t, t.tablas.objetos, TROZO.objetos, function(clave, ruta)
     hechos = hechos + 1
-    if claveObjetoValida(clave) and type(ruta) == "string" and t.usados[ruta] and vivo(t, ruta) then
-      local donde = objetos[clave]
-      if donde ~= ruta and not (t.modo == "juntar" and not t.mover and type(donde) == "string" and donde ~= "") then
-        objetos[clave] = ruta
+    if claveObjetoValida(clave) and type(ruta) == "string" and ruta ~= "" then
+      local limpia = rutaLimpia(t, ruta)
+      if t.usados[limpia] and vivo(t, limpia) then
+        local donde = objetos[clave]
+        if donde ~= limpia and not (t.modo == "juntar" and not t.mover and type(donde) == "string" and donde ~= "") then
+          objetos[clave] = limpia
+        end
       end
     end
   end)
@@ -1386,10 +1426,11 @@ local function comprobarObjetos(t)
   local fin = recorrer(t, t.tablas.objetos, TROZO.comprobar, function(clave, ruta)
     hechos = hechos + 1
     if type(clave) == "string" and type(ruta) == "string" and ruta ~= "" then
+      local limpia = rutaLimpia(t, ruta)
       local donde = objetos[clave]
-      if donde == ruta and t.usados[ruta] and vivo(t, ruta) then
+      if donde == limpia and t.usados[limpia] and vivo(t, limpia) then
         inf.objetos = inf.objetos + 1
-      elseif t.modo == "juntar" and not t.mover and type(donde) == "string" and donde ~= "" and t.usados[ruta] and vivo(t, ruta) then
+      elseif t.modo == "juntar" and not t.mover and type(donde) == "string" and donde ~= "" and t.usados[limpia] and vivo(t, limpia) then
         inf.quedan = inf.quedan + 1 -- se quedó, como se pidió, en el grupo donde ya estaba
       else
         inf.comprobacion.faltan.objetos = inf.comprobacion.faltan.objetos + 1
@@ -1501,10 +1542,11 @@ local function nuevoTrabajo(base, c, v2)
     perfil = base.perfil, tablas = base.tablas, c = c, v2 = v2, mios = propios(), existentes = existentes,
     reinoNuestro = reinoNuestroPj, reinoTSM = reinoTSMPj,
     hayGrupos = next(existentes) ~= nil,
-    cuenta = cuenta, fuentesTSM = {}, fuentes = {}, rutas = {}, overrides = {}, ops = {}, porId = {}, entradas = {},
+    cuenta = cuenta, fuentesTSM = {}, fuentes = {}, rutas = {}, rutasVistas = {}, overrides = {}, overrideFuente = {},
+    ops = {}, porId = {}, entradas = {},
     formulas = {traducidas = {}, marcadas = {}}, quitados = {personajes = 0, casas = 0, destinatarios = 0},
     finales = {}, reservados = {}, creados = {}, usados = {}, traducidas = {}, implicitos = {}, porRuta = {},
-    memoRutas = {}, fase = 1, i = 1, cursor = nil, progreso = 0, base = 0, huella = 0,
+    memoRutas = {}, memoLimpias = {}, fase = 1, i = 1, cursor = nil, progreso = 0, base = 0, huella = 0,
   }
 end
 
@@ -1629,9 +1671,10 @@ local function terminar(t, estado, mensaje)
     marcoCombate:UnregisterEvent("PLAYER_REGEN_ENABLED")
   end
   -- Lo que ya no hace falta (las tablas de TSM y lo leído) se suelta; el informe se queda.
-  t.tablas, t.ops, t.porId, t.entradas, t.traducidas, t.diagCola, t.diagnosticos, t.porRuta, t.memoRutas =
-    nil, nil, nil, nil, nil, nil, nil, nil, nil
-  t.rutas, t.overrides, t.fuentes, t.finales, t.reservados, t.creados, t.usados, t.existentes = nil, nil, nil, nil, nil, nil, nil, nil
+  t.tablas, t.ops, t.porId, t.entradas, t.traducidas, t.diagCola, t.diagnosticos, t.porRuta, t.memoRutas, t.memoLimpias =
+    nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+  t.rutas, t.rutasVistas, t.overrides, t.overrideFuente, t.fuentes, t.finales, t.reservados, t.creados, t.usados, t.existentes =
+    nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
   avisar(t, "alTerminar")
 end
 
@@ -1676,9 +1719,9 @@ local function terminarLectura(t, estado, mensaje)
     inf.resumen = resumenDe(t)
     inf.avance = 100
   end
-  t.tablas, t.ops, t.porId, t.entradas, t.traducidas, t.diagCola, t.diagnosticos, t.porRuta, t.memoRutas =
-    nil, nil, nil, nil, nil, nil, nil, nil, nil
-  t.rutas, t.overrides, t.fuentes, t.existentes = nil, nil, nil, nil
+  t.tablas, t.ops, t.porId, t.entradas, t.traducidas, t.diagCola, t.diagnosticos, t.porRuta, t.memoRutas, t.memoLimpias =
+    nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+  t.rutas, t.rutasVistas, t.overrides, t.overrideFuente, t.fuentes, t.existentes = nil, nil, nil, nil, nil, nil
   avisar(t, "alTerminar")
 end
 

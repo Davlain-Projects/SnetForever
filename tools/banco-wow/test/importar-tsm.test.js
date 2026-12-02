@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateRawSync } from 'node:zlib';
 import { nuevaMaquina, sinErrores, testConComercio as test } from './ayuda.js';
 import { luaTSM, rutasSinteticas } from './sinteticos.js';
 
@@ -1119,5 +1120,115 @@ test('actualizarSmartAvgBuy sin TSM cargado no hace nada y se reintentará', () 
   const m = maquina({ tsm: false });
   assert.equal(m.lua(`(function() local n = ${I}.actualizarSmartAvgBuy(); return n == nil end)()`), true);
   assert.notEqual(m.lua('SnetForeverCuenta and SnetForeverCuenta.comercio and SnetForeverCuenta.comercio.v2 and SnetForeverCuenta.comercio.v2.smartAvgBuyActualizado'), true);
+  sinErrores(m);
+});
+
+test('ImportarTSM limpia rutas con TSM/TradeSkillMaster, fusiona colisiones con paridad de comprobación y respalda gruposSubasta', () => {
+  const PREVIO = `do
+    local g = TradeSkillMasterDB["p@Default@userData@groups"]
+    local it = TradeSkillMasterDB["p@Default@userData@items"]
+    g["GogoTSM Forever"] = {}
+    g["GogoTSM Forever\`Bank"] = {}
+    g["GogoTSM Forever\`Bank\`Openable"] = {Auctioning = {"Hierbas 5x20", override = true}}
+    g["TSM"] = {Auctioning = {"Hierbas 5x20", override = true}}
+    g["TradeSkillMaster"] = {Shopping = {"Compra barata", override = true}}
+    g["TSM - Materials"] = {}
+    it["i:50001"] = "GogoTSM Forever\`Bank\`Openable"
+    it["i:50002"] = "TSM"
+    it["i:50003"] = "TradeSkillMaster"
+    it["i:50004"] = "TSM - Materials"
+  end`;
+  const m = maquina({ previo: PREVIO });
+  m.lua(`${A}.crear("", "Viejo"); SnetForeverCuenta.comercio.gruposCompra = {Viejo = true}; SnetForeverCuenta.comercio.gruposSubasta = {Viejo = true}`);
+
+  // 9 grupos de la muestra + 5 distintos tras limpiar (TSM y TradeSkillMaster se fusionan en SnetForever) = 14.
+  const resumen = m.lua(`${I}.analizar()`);
+  assert.equal(resumen.grupos, 14);
+  assert.equal(resumen.objetos, 44);
+
+  const inf = importar(m, '{modo = "reemplazar"}');
+  assert.equal(inf.estado, 'hecho');
+  assert.equal(inf.comprobacion.bien, true, JSON.stringify(inf.comprobacion));
+  assert.equal(inf.grupos, 14);
+  assert.equal(inf.objetos, 44);
+
+  assert.equal(m.lua(`${A}.existe("Gogo Forever\`Bank\`Openable")`), true);
+  assert.equal(m.lua(`${A}.existe("SnetForever")`), true);
+  assert.equal(m.lua(`${A}.existe("Materials")`), true);
+  assert.equal(m.lua(`${A}.existe("TSM")`), false);
+  assert.equal(m.lua(`${A}.existe("TradeSkillMaster")`), false);
+  assert.equal(m.lua(`${A}.objeto("i:50001")`), `Gogo Forever${S}Bank${S}Openable`);
+  assert.deepEqual(m.lua(`${A}.objetos("SnetForever")`), ['i:50002', 'i:50003']);
+  assert.equal(m.lua(`${A}.objeto("i:50004")`), 'Materials');
+  assert.deepEqual(deGrupo(m, 'SnetForever', 'subasta'), [['Hierbas 5x20']]);
+  assert.deepEqual(deGrupo(m, 'SnetForever', 'compras'), [['Compra barata']]);
+
+  // Reemplazar respalda gruposSubasta junto con gruposCompra y los vacía.
+  const antes = m.lua('SnetForeverCuenta.comercio.v2._antes[1]');
+  assert.deepEqual(antes.compra, { Viejo: true });
+  assert.deepEqual(antes.subasta, { Viejo: true });
+  assert.equal(m.lua('next(SnetForeverCuenta.comercio.gruposSubasta) == nil'), true);
+
+  // Juntar de nuevo reconoce las rutas limpias como existentes y los objetos en el mismo grupo (0 enOtroGrupo).
+  const segundo = m.lua(`${I}.analizar()`);
+  assert.equal(segundo.chocan, 13, 'todos los grupos no base ya existen limpios');
+  assert.equal(segundo.enOtroGrupo, 0);
+  const inf2 = importar(m, '{modo = "juntar", moverObjetos = false}');
+  assert.equal(inf2.comprobacion.bien, true, JSON.stringify(inf2.comprobacion));
+  assert.equal(inf2.quedan, 0);
+  sinErrores(m);
+});
+
+test('TextoGrupos limpia nombres TSM solo en exportaciones empaquetadas de TSM, no en texto propio', () => {
+  const serializar = (valores) => {
+    const out = [1];
+    const str = (s) => {
+      const b = Buffer.from(s, 'utf8');
+      if (b.length < 16) out.push(b.length * 16 + 2);
+      else out.push(14 * 8, b.length);
+      out.push(...b);
+    };
+    const obj = (v) => {
+      if (v === true) return out.push(12 * 8);
+      if (typeof v === 'string') return str(v);
+      if (typeof v === 'number') return out.push(v * 2 + 1);
+      const pares = Object.entries(v);
+      out.push(pares.length * 16 + 6);
+      for (const [k, x] of pares) { obj(k); obj(x); }
+    };
+    for (const v of valores) obj(v);
+    return Buffer.from(out);
+  };
+  const ALF = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789()';
+  const imprimible = (buf) => {
+    let s = '';
+    let i = 0;
+    for (; i + 3 <= buf.length; i += 3) {
+      const v = buf[i] + buf[i + 1] * 256 + buf[i + 2] * 65536;
+      s += ALF[v & 63] + ALF[(v >> 6) & 63] + ALF[(v >> 12) & 63] + ALF[(v >> 18) & 63];
+    }
+    let cache = 0; let bits = 0;
+    for (; i < buf.length; i++) { cache += buf[i] * 2 ** bits; bits += 8; }
+    while (bits > 0) { s += ALF[cache & 63]; cache = Math.floor(cache / 64); bits -= 6; }
+    return s;
+  };
+  const exportTSM = imprimible(deflateRawSync(serializar([
+    'TSM_EXPORT', 1, 'GogoTSM Forever',
+    { 'i:2589': 'Bank`Openable', 'i:2592': 'TSM' },
+    { '': true, 'Bank`Openable': true, TSM: true },
+    {}, {}, {},
+  ])));
+  const m = nuevaMaquina({ codificacion: true });
+  const r = m.lua(`(function()
+    local T, A = SnetForever.TextoGrupos, ${A}
+    local d1 = assert(T.leer(${q(exportTSM)}))
+    assert(T.importar(d1, {}))
+    local d2 = assert(T.leer("group:TSM_Herbs,i:4306"))
+    assert(T.importar(d2, {}))
+    return {a = A.objeto("i:2589"), b = A.objeto("i:2592"), c = A.objeto("i:4306")}
+  end)()`);
+  assert.equal(r.a, `Gogo Forever${S}Bank${S}Openable`);
+  assert.equal(r.b, `Gogo Forever${S}SnetForever`);
+  assert.equal(r.c, 'TSM_Herbs', 'el texto plano propio conserva el nombre tal cual');
   sinErrores(m);
 });
