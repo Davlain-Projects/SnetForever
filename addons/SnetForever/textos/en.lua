@@ -609,10 +609,10 @@ en.PRINCIPAL_GRUPOS_TSM_DIAG_X_DBREGIONHISTORICAL = "In TSM, the regional histor
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_CRAFTING = "The crafting cost. SnetForever uses the cheapest observed recipe with local material prices, not TSM's material price method."
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_SNFHISTORICO = "It reads the same value as snfmercado. The app's own history is snfhistoricodiario()."
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_DBREGIONSALEAVG = "In TSM, the average price of completed sales in the region, not the market average (DBRegionMarketAvg). SnetForever has no regional sales: the formula does not calculate."
-en.PRINCIPAL_GRUPOS_TSM_DIAG_X_SMARTAVGBUY = "In TSM, the average cost of the units you hold now, from your accounting and stock. SmartAvgBuy is not translated and that formula does not calculate. The app's own cost is snfcostemedio(): choose it explicitly in the formula."
+en.PRINCIPAL_GRUPOS_TSM_DIAG_X_SMARTAVGBUY = "In TSM, the average cost of the units you hold now, from your accounting and stock. It becomes snfcostemedio(), which uses SnetForever's verified purchase receipts and has no value until proven receipts cover your current realm stock."
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_CONTABILIDAD = "A value from your personal TSM accounting. SnetForever does not calculate it yet."
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_VENTASREGION = "A regional sale rate or volume. SnetForever has no such data."
-en.PRINCIPAL_GRUPOS_TSM_DIAG_X_PROPIEDAD = "An item property (quality or level). SnetForever does not offer it as a source yet: the formula does not calculate."
+en.PRINCIPAL_GRUPOS_TSM_DIAG_X_PROPIEDAD = "An item property (quality, item level or required level) read from the game's item cache for base items."
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_DESTROY = "The value of what destroying the item yields. SnetForever does not calculate it yet: the formula does not calculate."
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_DESCONOCIDA = "SnetForever does not know this source."
 en.PRINCIPAL_GRUPOS_TSM_DIAG_X_APARTADA = "One of your custom sources: replacing moves it to the previous copy, so it no longer exists."
@@ -964,6 +964,7 @@ en.PANEL_COMERCIO_ORDENES = "/snet c opens trading; /snet c activate turns it on
 en.COMERCIO_FALLO = "SnetForever: trading has failed and is off until you close the auction house. The rest of the addon keeps working; the error is saved for the author."
 en.COMERCIO_PRECIOS_RELOAD = "SnetForever: prices from %d h ago; type /reload to load the new ones."
 en.COMERCIO_REGIONAL_ACTUALIZADO = "SnetForever: %d formulas imported from TSM used the regional average (DBRegionMarketAvg) and now read the app's regional price, snfregional()."
+en.COMERCIO_SMARTAVGBUY_ACTUALIZADO = "SnetForever: %d formulas imported from TSM used SmartAvgBuy and now read SnetForever's average purchase cost, snfcostemedio()."
 -- The same for the header of the trading window (without the chat prefix).
 en.COMERCIO_RELOAD_CABECERA = "Prices from %d h ago; type /reload to load the new ones."
 

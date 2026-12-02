@@ -1940,16 +1940,7 @@ function ImportarTSM.reinoDeTSM()
   return reinoDeTSM()
 end
 
--- Precio regional: las operaciones y fuentes propias importadas ANTES traducían DBRegionMarketAvg a snfmercado (el mercado
--- local). Ahora va a snfregional() (la media de toda la región que calcula la app). Esto pone al día lo importado entonces,
--- comparando con la configuración de TSM que el juego tiene cargada:
---   · solo un campo cuyo texto guardado es EXACTAMENTE la traducción vieja del de TSM (la operación del mismo tipo y nombre,
---     o «Nombre 2» de una importación al juntar): lo que el jugador editó a mano no se toca;
---   · solo si el de TSM nombra DBRegionMarketAvg (si no, la traducción no cambia).
--- Se hace una vez (comercio.v2.regionalActualizado = true) al entrar al mundo con TSM cargado; sin TSM, se reintenta en la
--- sesión siguiente.
--- ImportarTSM.actualizarRegional() -> cambiados | nil, motivo
-function ImportarTSM.actualizarRegional()
+local function actualizarFormulasTSM(patron, coincide)
   local base, motivo = leerBase()
   if not base then
     return nil, motivo
@@ -1966,11 +1957,11 @@ function ImportarTSM.actualizarRegional()
     if type(deTSM) ~= "string" or type(guardado) ~= "string" or #deTSM > MAX_FORMULA then
       return nil
     end
-    if not string.find(string.lower(deTSM), "dbregionmarketavg", 1, true) then
+    if not string.find(string.lower(deTSM), patron, 1, true) then
       return nil
     end
     local antes = recortar(deTSM)
-    if SNF.Formulas.traducir(antes, true) ~= guardado then
+    if not coincide(antes, guardado) then
       return nil
     end
     local nuevo = SNF.Formulas.traducir(antes)
@@ -2010,17 +2001,62 @@ function ImportarTSM.actualizarRegional()
       end
     end
   end
+  return cambiados, v2
+end
+
+-- Precio regional: las operaciones y fuentes propias importadas ANTES traducían DBRegionMarketAvg a snfmercado (el mercado
+-- local). Ahora va a snfregional() (la media de toda la región que calcula la app). Esto pone al día lo importado entonces,
+-- comparando con la configuración de TSM que el juego tiene cargada:
+--   · solo un campo cuyo texto guardado es EXACTAMENTE la traducción vieja del de TSM (la operación del mismo tipo y nombre,
+--     o «Nombre 2» de una importación al juntar): lo que el jugador editó a mano no se toca;
+--   · solo si el de TSM nombra DBRegionMarketAvg (si no, la traducción no cambia).
+-- Se hace una vez (comercio.v2.regionalActualizado = true) al entrar al mundo con TSM cargado; sin TSM, se reintenta en la
+-- sesión siguiente.
+-- ImportarTSM.actualizarRegional() -> cambiados | nil, motivo
+function ImportarTSM.actualizarRegional()
+  local cambiados, v2 = actualizarFormulasTSM("dbregionmarketavg", function(antes, guardado)
+    return SNF.Formulas.traducir(antes, true) == guardado
+  end)
+  if not cambiados then
+    return nil, v2
+  end
   v2.regionalActualizado = true
+  return cambiados
+end
+
+-- Coste medio de compra: las operaciones y fuentes propias importadas ANTES dejaban SmartAvgBuy sin traducir. Ahora pasa
+-- a snfcostemedio() (Contabilidad.costeMedio). Con el mismo criterio seguro que actualizarRegional: solo cambia lo que sigue
+-- siendo exactamente la traducción anterior (con o sin el cambio regional) de ese campo en TSM; nunca lo editado a mano.
+-- Se hace una vez (comercio.v2.smartAvgBuyActualizado = true) al entrar al mundo con TSM cargado; sin TSM, se reintenta en
+-- la sesión siguiente.
+-- ImportarTSM.actualizarSmartAvgBuy() -> cambiados | nil, motivo
+function ImportarTSM.actualizarSmartAvgBuy()
+  local cambiados, v2 = actualizarFormulasTSM("smartavgbuy", function(antes, guardado)
+    return SNF.Formulas.traducir(antes, "smartavgbuy") == guardado
+      or SNF.Formulas.traducir(antes, true) == guardado
+  end)
+  if not cambiados then
+    return nil, v2
+  end
+  v2.smartAvgBuyActualizado = true
   return cambiados
 end
 
 SNF.Eventos.escuchar("PLAYER_ENTERING_WORLD", function()
   local _, v2 = cuentaComercio(false)
-  if not v2 or v2.regionalActualizado == true then
+  if not v2 then
     return
   end
-  local ok, cambiados = pcall(ImportarTSM.actualizarRegional)
-  if ok and type(cambiados) == "number" and cambiados > 0 then
-    print(msg("COMERCIO_REGIONAL_ACTUALIZADO", cambiados))
+  if v2.regionalActualizado ~= true then
+    local ok, cambiados = pcall(ImportarTSM.actualizarRegional)
+    if ok and type(cambiados) == "number" and cambiados > 0 then
+      print(msg("COMERCIO_REGIONAL_ACTUALIZADO", cambiados))
+    end
+  end
+  if v2.smartAvgBuyActualizado ~= true then
+    local ok, cambiados = pcall(ImportarTSM.actualizarSmartAvgBuy)
+    if ok and type(cambiados) == "number" and cambiados > 0 then
+      print(msg("COMERCIO_SMARTAVGBUY_ACTUALIZADO", cambiados))
+    end
   end
 end)

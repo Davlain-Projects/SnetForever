@@ -96,17 +96,17 @@ Plain-text group lists preserve supported numeric item IDs, item variants such a
 
 | Class | TSM sources | Effect after import |
 | --- | --- | --- |
-| Equivalent | `VendorSell`, `VendorBuy` | Same merchant price when available. `VendorBuy` is known only for 15 minutes after opening the merchant. |
-| Local estimate | `DBMinBuyout` becomes `snfminimo`; `DBMarket` becomes `snfmercado`; `DBRegionMarketAvg` becomes `snfregional()`; `DBHistorical` and `DBRegionHistorical` become `snfhistorico`; `Crafting` | A different snapshot or source can change the suggested purchase or listing price. |
-| No source | `DBRegionSaleAvg`, `SmartAvgBuy`, other personal accounting values, regional sale rates, item properties such as `ItemQuality`, `Destroy` and unknown names | The formula is saved as written and shown in red. The operation produces no proposal with it. |
+| Equivalent | `VendorSell`, `VendorBuy`, `ItemQuality`, `ItemLevel`, `RequiredLevel` | Same merchant price or item property when available. `VendorBuy` is known only for 15 minutes after opening the merchant. `ItemQuality`, `ItemLevel` and `RequiredLevel` read the client's item cache for base items (and full item links); qualified variant keys and battle pets return no value. |
+| Local estimate | `DBMinBuyout` becomes `snfminimo`; `DBMarket` becomes `snfmercado`; `DBRegionMarketAvg` becomes `snfregional()`; `DBHistorical` and `DBRegionHistorical` become `snfhistorico`; `SmartAvgBuy` becomes `snfcostemedio()`; `Crafting` | A different snapshot or source can change the suggested purchase or listing price. |
+| No source | `DBRegionSaleAvg`, other personal accounting values, regional sale rates, `Destroy` and unknown names | The formula is saved as written and shown in red. The operation produces no proposal with it. |
 
 Three of these differ in ways that matter for pricing:
 
 - `DBRegionMarketAvg` is a market average across the region. It becomes `snfregional()`, the companion's own regional average (see [Regional market price](#regional-market-price)). It is calculated from the same Blizzard data, so it is close to TSM's value but not identical.
 - `DBRegionSaleAvg` is the average price of completed sales in the region, not a market average. SnetForever has no regional sales, so a field that needs it does not calculate.
-- `SmartAvgBuy` is the average cost of the units you currently hold, from personal accounting. It is not translated. SnetForever's own calculation is a separate source, `snfcostemedio()`, that you choose explicitly. See [Average purchase cost](#average-purchase-cost).
+- `SmartAvgBuy` is the average cost of the units you currently hold, from personal accounting. It becomes `snfcostemedio()`, which uses SnetForever's verified purchase receipts and has no value until proven receipts cover your current realm stock (see [Average purchase cost](#average-purchase-cost)).
 
-Profiles imported before `snfregional()` existed translated `DBRegionMarketAvg` to `snfmercado`. When you enter the world with TSM loaded, SnetForever updates those fields once: a field changes only if its saved text is exactly the old translation of the TSM field with the same operation name. Fields you edited are kept. The chat says how many formulas changed. These translations are unchanged for compatibility with earlier imports and saved formulas. The companion's own history is a separate source, `snfhistoricodiario()`, that you choose explicitly. See [Local market history](#local-market-history).
+Profiles imported before `snfregional()` existed translated `DBRegionMarketAvg` to `snfmercado`, and profiles imported before `SmartAvgBuy` translation existed left `SmartAvgBuy` untranslated. When you enter the world with TSM loaded, SnetForever updates those fields once: a field changes only if its saved text is exactly the old translation of the TSM field with the same operation name. Fields you edited are kept. The chat says how many formulas changed. The companion's own history is a separate source, `snfhistoricodiario()`, that you choose explicitly. See [Local market history](#local-market-history).
 
 The diagnosis follows indirect references. A TSM custom source takes the worst class of what it uses, and a custom source that refers to itself is reported as a loop that does not calculate. A linked field is judged by the operation it reads from, using only the links that will be copied. A link that would form a loop is not copied, and the count is shown. Fields that TSM does not supply keep SnetForever's defaults. Fields behind a switch that is off are not judged. Each affected operation lists its fields and the number of groups and items that use it, including inheritance from the Base Group.
 
@@ -161,7 +161,7 @@ Storage is bounded to 30 days per item, about 17 bytes per day. An item that lea
 
 ## Average purchase cost
 
-`snfcostemedio()` is the average price you paid for the units you hold now. It reads your auction purchase receipts and the account inventory. `SmartAvgBuy` still has no source, and no imported or saved formula changes price.
+`snfcostemedio()` is the average price you paid for the units you hold now. It reads your auction purchase receipts and the account inventory. TSM's `SmartAvgBuy` translates to `snfcostemedio()` on import, and previously imported formulas whose saved text still matches the exact pre-translation TSM field are updated once on login when TSM is loaded. Formulas you edited by hand are untouched.
 
 1. The inventory counts the units of the item ID held by the characters of the current realm: bags, banks, mailboxes and the account bank.
 2. The source takes that item ID's purchases from the same characters, newest first, until they cover those units. A lot that is only partly needed counts only for the units it covers.

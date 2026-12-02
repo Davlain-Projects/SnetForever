@@ -1076,3 +1076,48 @@ test('actualizarRegional sin TSM cargado no hace nada y se reintentará', () => 
   assert.notEqual(m.lua('SnetForeverCuenta and SnetForeverCuenta.comercio and SnetForeverCuenta.comercio.v2 and SnetForeverCuenta.comercio.v2.regionalActualizado'), true);
   sinErrores(m);
 });
+
+test('actualizarSmartAvgBuy: migra una sola vez las fórmulas importadas antes con SmartAvgBuy sin tocar las editadas a mano', () => {
+  const m = maquina();
+  m.lua(`local ops = TradeSkillMasterDB["p@Default@userData@operations"]
+    ops.Shopping["Compra barata"].maxPrice = "first(1.20 * SmartAvgBuy, DBRegionMarketAvg)"
+    ops.Auctioning["Hierbas 5x20"].minPrice = "max(1.10 * SmartAvgBuy, 1.5 * vendorsell)"
+    ops.Auctioning["#Default"].minPrice = "first(SmartAvgBuy, DBMarket)"
+    TradeSkillMasterDB["g@ @userData@customPriceSources"].miCoste = "SmartAvgBuy(item:2589)"`);
+  assert.equal(importar(m).estado, 'hecho');
+  assert.equal(valor(m, 'compras', 'Compra barata', 'precioMaximo'), 'first(1.20 * snfcostemedio(), snfregional())');
+  assert.equal(m.lua('SnetForeverCuenta.comercio.v2.fuentes.micoste'), 'snfcostemedio(item:2589)');
+
+  // Simular fórmulas importadas antes de traducir SmartAvgBuy (con regional ya actualizado y sin él) + una editada a mano.
+  m.lua(`local v2 = SnetForeverCuenta.comercio.v2
+    v2.operaciones.compras["Compra barata"].valores.precioMaximo = "first(1.20 * SmartAvgBuy, snfregional())"
+    v2.operaciones.subasta["Hierbas 5x20"].valores.precioMinimo = "max(1.10 * SmartAvgBuy, 1.5 * vendorsell)"
+    v2.operaciones.subasta["#Default"].valores.precioMinimo = "2 * snfmercado"
+    v2.fuentes.micoste = "SmartAvgBuy(item:2589)"
+    v2.regionalActualizado = true
+    v2.smartAvgBuyActualizado = nil`);
+
+  // Al entrar al mundo con TSM cargado se ejecuta una vez aunque regionalActualizado ya esté a true.
+  m.disparar('PLAYER_ENTERING_WORLD', true, false);
+  assert.equal(valor(m, 'compras', 'Compra barata', 'precioMaximo'), 'first(1.20 * snfcostemedio(), snfregional())');
+  assert.equal(valor(m, 'subasta', 'Hierbas 5x20', 'precioMinimo'), 'max(1.10 * snfcostemedio(), 1.5 * vendorsell)');
+  assert.equal(valor(m, 'subasta', '#Default', 'precioMinimo'), '2 * snfmercado', 'lo editado a mano no se toca');
+  assert.equal(m.lua('SnetForeverCuenta.comercio.v2.fuentes.micoste'), 'snfcostemedio(item:2589)');
+  assert.equal(m.lua('SnetForeverCuenta.comercio.v2.smartAvgBuyActualizado'), true);
+  assert.equal(m.lua(`${I}.actualizarSmartAvgBuy()`), 0, 'una segunda vez no cambia nada');
+
+  // También reconoce el formato previo tanto a regional como a SmartAvgBuy.
+  m.lua(`local v2 = SnetForeverCuenta.comercio.v2
+    v2.operaciones.compras["Compra barata"].valores.precioMaximo = "first(1.20 * SmartAvgBuy, snfmercado)"
+    v2.smartAvgBuyActualizado = nil`);
+  assert.equal(m.lua(`${I}.actualizarSmartAvgBuy()`), 1);
+  assert.equal(valor(m, 'compras', 'Compra barata', 'precioMaximo'), 'first(1.20 * snfcostemedio(), snfregional())');
+  sinErrores(m);
+});
+
+test('actualizarSmartAvgBuy sin TSM cargado no hace nada y se reintentará', () => {
+  const m = maquina({ tsm: false });
+  assert.equal(m.lua(`(function() local n = ${I}.actualizarSmartAvgBuy(); return n == nil end)()`), true);
+  assert.notEqual(m.lua('SnetForeverCuenta and SnetForeverCuenta.comercio and SnetForeverCuenta.comercio.v2 and SnetForeverCuenta.comercio.v2.smartAvgBuyActualizado'), true);
+  sinErrores(m);
+});
