@@ -2698,6 +2698,73 @@ test('probar_ia_ventana y cambiar_auto_actualizar actualizan el banner y config.
   assert.equal(configLeida().actualizaciones?.auto, true);
 });
 
+test('regresión: las rutas personalizadas config.<motor>.ruta llegan a nucleo -> motor.preguntar y se invalidan al cambiarlas', async () => {
+  const agyV1 = join(h.base, 'agy-v1.exe');
+  const agyV2 = join(h.base, 'agy-v2.exe');
+  const claudeCustom = join(h.base, 'claude-custom.exe');
+  writeFileSync(agyV1, 'v1');
+  writeFileSync(agyV2, 'v2');
+  writeFileSync(claudeCustom, 'c1');
+
+  const envSinOverride = { ...process.env };
+  delete envSinOverride.SNF_AGY;
+  delete envSinOverride.SNF_T3;
+  delete envSinOverride.SNF_CLAUDE;
+  delete envSinOverride.SNF_CODEX;
+
+  const f = bandejaFalsa();
+  const llamadasPreguntar = [];
+  const motor = {
+    elegirMotor: (cfg, est, modelo) => ({ motor: 'agy', modelo: modelo || 'haiku', esfuerzo: null }),
+    preguntar: async (opts) => {
+      llamadasPreguntar.push({
+        agyRuta: opts.programas?.agy?.ruta ?? null,
+        claudeRuta: opts.programas?.claude?.ruta ?? null,
+        datosEnv: opts.env?.SNF_DATOS ?? null,
+      });
+      return { ok: true, texto: 'Respuesta de prueba', ms: 12, motor: 'agy' };
+    },
+  };
+  const comprobar = {
+    agy: async () => ({ estado: 'ok', version: '1.5.20' }),
+    t3: async () => NO,
+    claude: async () => NO,
+    codex: async () => NO,
+  };
+  mkdirSync(h.datos, { recursive: true });
+  writeFileSync(join(h.datos, 'config.json'), JSON.stringify({ agy: { ruta: agyV1 }, claude: { ruta: claudeCustom } }));
+
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar, motor }, envSinOverride);
+  await app.listo;
+
+  const hacerTrama = (id) => {
+    const pj = 'Tal Cual-Reino Prueba';
+    const cuerpo = {
+      v: 1, id, pj, idioma: 'es', modelo: 'haiku', texto: 'hola',
+      ctx: { pj: { nivel: 3, clase: 'WARRIOR', raza: 'Orc', faccion: 'Horde', sexo: 2, xp: 100, xpMax: 900, dinero: 1234 }, lugar: { mapa: 1411, zona: 'Durotar', instancia: false }, registro: [], guias: [] },
+    };
+    const cabeza = Buffer.from(['SNF1', pj, id, '1', '1', '0', '1', '0', ''].join('\x1f'), 'utf8');
+    return Buffer.concat([cabeza, Buffer.from(JSON.stringify(cuerpo), 'utf8')]);
+  };
+
+  await app.nucleo.recibirTrama(hacerTrama('cfg-1'));
+  await app.nucleo.inactivo();
+  assert.equal(llamadasPreguntar.length, 1);
+  assert.equal(llamadasPreguntar[0].agyRuta, agyV1);
+  assert.equal(llamadasPreguntar[0].claudeRuta, claudeCustom);
+  assert.equal(llamadasPreguntar[0].datosEnv, h.datos);
+
+  // Cambiar config.agy.ruta a otro binario existente (agyV1 sigue existiendo en disco): no debe quedar cacheado agyV1.
+  f.alMenu('guardar_config_motores', { agy: { ruta: agyV2 }, claude: { ruta: claudeCustom } });
+  await hasta(() => configLeida().agy?.ruta === agyV2);
+  await app.nucleo.recibirTrama(hacerTrama('cfg-2'));
+  await app.nucleo.inactivo();
+  assert.equal(llamadasPreguntar.length, 2);
+  assert.equal(llamadasPreguntar[1].agyRuta, agyV2);
+  assert.equal(llamadasPreguntar[1].claudeRuta, claudeCustom);
+  assert.equal(llamadasPreguntar[1].datosEnv, h.datos);
+});
+
 // ---------- F10: la app ve el escaneo de la subasta tras un /reload, sin cerrar el juego ----------
 
 const REINO_F10 = 'Reino De Prueba 5';

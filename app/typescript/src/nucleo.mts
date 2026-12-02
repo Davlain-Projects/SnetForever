@@ -139,32 +139,56 @@ export function acotarRanura(r) {
 
 /**
  * Las rutas de agy, t3, claude y codex, resueltas una vez por proceso (where.exe es lento) y vueltas a buscar si el
- * archivo ya no existe.
+ * archivo ya no existe o si cambia la ruta configurada (o al llamar a `invalidar()`).
  */
 export function crearProgramas({
   resolvedores = {
-    agy: (config?: any) => resolverAgy({ config }),
-    t3: (config?: any) => resolverT3({ config }),
-    claude: () => resolverClaude(),
-    codex: () => resolverCodex(),
+    agy: (config?: any, env?: any) => resolverAgy({ config, env }),
+    t3: (config?: any, env?: any) => resolverT3({ config, env }),
+    claude: (config?: any, env?: any) => {
+      const ruta = typeof config?.claude?.ruta === 'string' ? config.claude.ruta.trim() : '';
+      const e = ruta && !env?.SNF_CLAUDE ? { ...(env || process.env), SNF_CLAUDE: ruta } : (env || process.env);
+      return resolverClaude({ env: e });
+    },
+    codex: (config?: any, env?: any) => {
+      const ruta = typeof config?.codex?.ruta === 'string' ? config.codex.ruta.trim() : '';
+      const e = ruta && !env?.SNF_CODEX ? { ...(env || process.env), SNF_CODEX: ruta } : (env || process.env);
+      return resolverCodex({ env: e });
+    },
   },
   existe = fsReal.existsSync,
+  obtenerConfig = () => undefined,
+  obtenerEnv = () => process.env,
 }: {
-  resolvedores?: Record<string, (config?: any) => any>;
+  resolvedores?: Record<string, (config?: any, env?: any) => any>;
   existe?: typeof fsReal.existsSync;
+  obtenerConfig?: () => any;
+  obtenerEnv?: () => any;
 } = {}) {
-  const memoria: Record<string, any> = {};
-  const dar = (nombre: string, config?: any) => {
+  const memoria: Record<string, { prog: any; firma: string }> = {};
+  const firmaDe = (nombre: string, config: any, env: any) => {
+    const rutaCfg = typeof config?.[nombre]?.ruta === 'string' ? config[nombre].ruta.trim() : '';
+    const envVar = env?.[`SNF_${nombre.toUpperCase()}`] || '';
+    return `${envVar}\0${rutaCfg}`;
+  };
+  const dar = (nombre: string, configArg?: any) => {
     const fn = resolvedores?.[nombre];
     if (typeof fn !== 'function') return null;
+    const cfg = configArg !== undefined ? configArg : obtenerConfig();
+    const env = obtenerEnv();
+    const firma = firmaDe(nombre, cfg, env);
     const c = memoria[nombre];
-    if (c && existe(c.ruta)) return c;
-    const nuevo = fn(config);
-    if (nuevo) memoria[nombre] = nuevo;
+    if (c && c.firma === firma && c.prog && existe(c.prog.ruta)) return c.prog;
+    const nuevo = fn(cfg, env);
+    if (nuevo) memoria[nombre] = { prog: nuevo, firma };
     else delete memoria[nombre];
     return nuevo || null;
   };
   return {
+    invalidar(nombre?: string) {
+      if (nombre) delete memoria[nombre];
+      else for (const k of Object.keys(memoria)) delete memoria[k];
+    },
     get agy() {
       return dar('agy');
     },
@@ -179,7 +203,6 @@ export function crearProgramas({
     },
   };
 }
-const PROGRAMAS = crearProgramas(); // uno por proceso
 
 /** Quita las líneas más viejas del historial hasta que sus textos ocupen ≤ `max` caracteres. */
 export function recortarHistorial(lineas, max = MAX_HISTORIAL_CARACTERES) {
@@ -234,7 +257,7 @@ function numeroDe(id) {
 export function crearNucleo({
   base, addonsDir, timbres, historial, datos = carpetaDatos(), reloj, motor = motorReal, comprobar, programas, modulos,
   config, tiempoMax, raizVolumen, fs = fsReal, misionesApi, comercioDatos = async () => null, carpetaBase = null,
-  herramientas = false, obtener = obtenerPagina,
+  herramientas = false, obtener = obtenerPagina, env,
 }: {
   base?: any;
   addonsDir?: any;
@@ -255,27 +278,24 @@ export function crearNucleo({
   carpetaBase?: any;
   herramientas?: boolean;
   obtener?: typeof obtenerPagina;
+  env?: Record<string, string | undefined>;
 } = {}) {
   const ahora = typeof reloj === 'function' ? reloj : reloj && typeof reloj.ahora === 'function' ? () => reloj.ahora() : Date.now;
-  const programasDe = programas || PROGRAMAS;
+  const envEfectivo = () => ({ ...(env || process.env), SNF_DATOS: datos });
   const leerLaConfig = () => {
     try {
-      const c = typeof config === 'function' ? config() : config !== undefined ? config : leerConfig({ ...process.env, SNF_DATOS: datos });
+      const c = typeof config === 'function' ? config() : config !== undefined ? config : leerConfig(envEfectivo());
       return c && typeof c === 'object' ? c : {};
     } catch {
       return {};
     }
   };
+  const programasDe = programas || crearProgramas({ obtenerConfig: leerLaConfig, obtenerEnv: envEfectivo });
   const comprobadores = comprobar || {
-    agy: () => {
-      const cfg = leerLaConfig();
-      const prog = programas ? programas.agy : resolverAgy({ config: cfg });
-      return comprobarAgy(prog);
-    },
+    agy: () => comprobarAgy(programasDe.agy, { env: envEfectivo() }),
     t3: () => {
       const cfg = leerLaConfig();
-      const prog = programas ? programas.t3 : resolverT3({ config: cfg });
-      return comprobarT3(prog, { configT3: cfg?.t3 });
+      return comprobarT3(programasDe.t3, { configT3: cfg?.t3, env: envEfectivo() });
     },
     claude: () => comprobarClaude(programasDe.claude),
     codex: () => comprobarCodex(programasDe.codex),
@@ -1252,6 +1272,7 @@ export function crearNucleo({
         entrada,
         nueva: mensaje.nueva === true,
         pj,
+        env: envEfectivo(),
         tiempoMax,
         programas: programasDe,
         modulos,

@@ -71,15 +71,15 @@ import { prepararAddOns } from './instalacion.mjs';
 import { cargarBase } from './base/base.mjs';
 import { crearTimbres } from './timbres.mjs';
 import { crearHistorial } from './historial.mjs';
-import { crearNucleo } from './nucleo.mjs';
+import { crearNucleo, crearProgramas } from './nucleo.mjs';
 import { lanzarCaptura as lanzarCapturaReal, crearLector } from './captura.mjs';
 import { lanzarBandeja as lanzarBandejaReal, abrirRuta } from './bandeja.mjs';
 import * as motorReal from './motor.mjs';
 import { MOTORES, VALORES_MOTOR } from './motor.mjs';
-import { comprobar as comprobarAgy, resolverAgy } from './agy.mjs';
+import { comprobar as comprobarAgy } from './agy.mjs';
 import { comprobar as comprobarT3, resolverT3, vincularProyecto as vincularProyectoT3 } from './t3.mjs';
-import { comprobar as comprobarClaude, resolverClaude } from './claude.mjs';
-import { comprobar as comprobarCodex, resolverCodex } from './codex.mjs';
+import { comprobar as comprobarClaude } from './claude.mjs';
+import { comprobar as comprobarCodex } from './codex.mjs';
 import { NOMBRES_MOTOR, TEXTOS_APP, textoBandejaMotor, textoMotorCorto, textoSinMotor } from './textos.mjs';
 import { textoDetalleMotor } from './textos-motores.mjs';
 import { raizDelJuego } from './menuAvisos.mjs';
@@ -427,23 +427,18 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             return undefined;
         }
     };
+    const programasApp = crearProgramas({
+        obtenerConfig: leerConfigSeguro,
+        obtenerEnv: () => envConRutas(leerConfigSeguro()),
+    });
     const comprobadores = deps.comprobar || {
-        agy: () => {
-            const cfg = leerConfigSeguro();
-            return comprobarAgy(resolverAgy({ config: cfg, env: entorno }), { env: entorno });
-        },
+        agy: () => comprobarAgy(programasApp.agy, { env: entorno }),
         t3: () => {
             const cfg = leerConfigSeguro();
-            return comprobarT3(resolverT3({ config: cfg, env: entorno }), { configT3: cfg?.t3, trabajo: trabajoActual(), env: entorno });
+            return comprobarT3(programasApp.t3, { configT3: cfg?.t3, trabajo: trabajoActual(), env: entorno });
         },
-        claude: () => {
-            const cfg = leerConfigSeguro();
-            return comprobarClaude(resolverClaude({ env: envConRutas(cfg) }));
-        },
-        codex: () => {
-            const cfg = leerConfigSeguro();
-            return comprobarCodex(resolverCodex({ env: envConRutas(cfg) }));
-        },
+        claude: () => comprobarClaude(programasApp.claude),
+        codex: () => comprobarCodex(programasApp.codex),
     };
     const ahora = typeof deps.reloj === 'function' ? deps.reloj : deps.reloj?.ahora ? () => deps.reloj.ahora() : Date.now;
     const periodos = { ...PERIODOS, ...(deps.intervalos || {}) };
@@ -1545,6 +1540,7 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             refrescar();
             return;
         }
+        programasApp.invalidar();
         await comprobarMotores();
         refrescar({ forzarCampos: true });
     }
@@ -1575,6 +1571,7 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             return;
         }
         try {
+            programasApp.invalidar('t3');
             const cfg = leerConfigSeguro();
             const programa = resolverT3({ config: cfg, env: entorno });
             const vincular = deps.vincularT3 || vincularProyectoT3;
@@ -1999,7 +1996,7 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             log('aviso', `timbres: ${a.codigo} ${a.archivo}`);
         app.nucleo = crearNucleo({
             base, addonsDir, timbres: app.timbres, historial: crearHistorial(datos), datos, reloj: ahora, motor,
-            comprobar: comprobadores, raizVolumen: deps.raizVolumen, misionesApi, comercioDatos: comercioParaIA,
+            comprobar: comprobadores, programas: programasApp, env: entorno, raizVolumen: deps.raizVolumen, misionesApi, comercioDatos: comercioParaIA,
             carpetaBase, herramientas: true, // tarea 14: la IA pregunta con el servidor de guías cuando el motor lo admite
         });
         app.nucleo.alCambiar((e) => {
