@@ -178,17 +178,24 @@ const instalar = (m, paquetes, opciones = {}) => ejecutarOrden(
 
 // ---------- textos (F6 y F7) ----------
 
-test('F7: GUIA_IA tiene las 4 líneas en es y en, sin pedir contraseñas', () => {
+test('F7: GUIA_IA cubre los 4 motores en es y en, sin pedir contraseñas', () => {
   for (const idioma of ['es', 'en']) {
-    assert.equal(GUIA_IA[idioma].length, 4, idioma);
+    assert.ok(GUIA_IA[idioma].length >= 4, idioma);
     for (const linea of GUIA_IA[idioma]) assert.ok(typeof linea === 'string' && linea.length > 0 && !/\n/.test(linea), idioma);
   }
+  assert.equal(GUIA_IA.es.length, GUIA_IA.en.length);
+  const es = GUIA_IA.es.join(' ');
+  const en = GUIA_IA.en.join(' ');
   assert.match(GUIA_IA.es[0], /nunca te pedirá contraseñas/);
-  assert.match(GUIA_IA.es[1], /claude\.com\/claude-code/);
-  assert.match(GUIA_IA.es[2], /npm install -g @openai\/codex/);
-  assert.match(GUIA_IA.es[3], /«Volver a comprobar»/);
+  assert.match(es, /AGY/);
+  assert.match(es, /T3 Code/);
+  assert.match(es, /claude\.com\/claude-code/);
+  assert.match(es, /npm install -g @openai\/codex/);
+  assert.match(GUIA_IA.es.at(-1), /«Volver a comprobar»/);
   assert.match(GUIA_IA.en[0], /never ask you for passwords/);
-  assert.match(GUIA_IA.en[2], /npm install -g @openai\/codex/);
+  assert.match(en, /AGY/);
+  assert.match(en, /T3 Code/);
+  assert.match(en, /npm install -g @openai\/codex/);
 });
 
 test('F6: los mensajes de la CLI están en es y en con las mismas claves, y un código de salida por código', () => {

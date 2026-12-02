@@ -1,8 +1,8 @@
-// sistema.md (el chat de la IA del juego y el núcleo de TATI): una guía que está en la biblioteca va con `abrirGuia` en
+// sistema.md (el chat de la IA del juego): una guía que está en la biblioteca va con `abrirGuia` en
 // el bloque `snet` (la app la abre tal cual, sin que la IA copie sus pasos); `guiaNueva`, solo para las que arma la IA.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SISTEMA, SISTEMA_TATI } from '../src/prompt.mjs';
+import { SISTEMA } from '../src/prompt.mjs';
 import { pedidoValido } from '../src/guiaBiblioteca.mjs';
 
 const TEXTO = SISTEMA.replace(/\r\n/g, '\n');
@@ -29,6 +29,4 @@ test('sistema.md: el ejemplo «creame una guía…» y la regla de buscar_guias 
   const obligatorio = herramientas.split('\n').find((l) => l.includes('es OBLIGATORIO antes de contestar'));
   assert.match(obligatorio, /`abrirGuia`/);
   assert.doesNotMatch(obligatorio, /y contestas con sus pasos/);
-  // TATI como cerebro también lo ve: va en el núcleo
-  assert.ok(SISTEMA_TATI.includes('`abrirGuia`'));
 });

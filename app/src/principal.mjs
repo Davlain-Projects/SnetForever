@@ -1,16 +1,17 @@
-// Arranque de la app SnetForever (tarea 20). `node src/principal.mjs [--preparar] [--probar-ia] [--sin-bandeja] [--sin-captura]`
+// Arranque de la app SnetForever (tarea 20). `node src/principal.mjs [--preparar] [--probar-ia] [--abrir-ajustes] [--sin-bandeja] [--sin-captura]`
 //
 // Arranque completo, en este orden:
 //   1. instancia única con `datos/app.lock` ({pid, inicio}); si ya hay otra, sale con 3 («SnetForever ya está abierto»);
-//   2. registro y config (`datos/config.json`); la bandeja, para que se vea enseguida;
+//   2. registro y config (`datos/config.json`); la bandeja y la ventana de ajustes, para que se vea enseguida;
 //   3. la carpeta de AddOns (SNF_ADDONS, config.addons, junto al Wow.exe que dé la captura, o la de siempre); si no se sabe,
 //      se espera a que la captura dé el exe (la captura se lanza antes, para eso);
 //   4. `prepararAddOns` (si crea, aparta o reescribe algo, el globo de reiniciar el juego) y `cargarBase` en segundo plano.
 //      Si la captura no dice que el juego está cerrado (abierto, o aún no se sabe), solo crea lo que falta; apartar
 //      ranuras y reescribir .toc se aplaza hasta el primer «juego: no» de la captura (una vez por cierre);
-//   5. el núcleo (con los timbres de vida), la comprobación de LOS DOS motores (al empezar, cada 30 minutos y desde el menú)
-//      y el buzón de estado en las 20 ranuras; el estado solo se vuelve a publicar (con timbre) si cambia;
-//   6. la captura y el lector de la franja, y la bandeja con el estado.
+//   5. el núcleo (con los timbres de vida), la comprobación de los 4 motores (AGY, T3 Code, Claude Code y ChatGPT/Codex:
+//      al empezar, cada 30 minutos y desde la bandeja/ventana) y el buzón de estado en las 20 ranuras; el estado solo se
+//      vuelve a publicar (con timbre) si cambia;
+//   6. la captura y el lector de la franja, y la bandeja/ventana con el estado.
 // Fase 5, tarea 13 (actualizaciones, avisos de fallo y primer arranque):
 //   - la carpeta del juego también sale del registro de Windows y de los procesos (juego.mjs), con el juego cerrado;
 //   - R17: con `config.instalada`, lo que falte en AddOns (estadoInstalado con algún null) se instala desde
@@ -40,23 +41,6 @@
 //     casa (ESPACIO_CASAS_MS de programador.mjs);
 //   deps de las pruebas: inicio ({consultar, poner}), clienteBlizzard (una función como crearClienteBlizzard) y
 //   espacioComercio (F7: el respiro entre casas, en ms; 0 en las pruebas).
-// S8, el puente con TATI (la app de escritorio del jugador como cerebro), SOLO con `puenteTati.activo: true` en config.json
-// (se mira al arrancar; sin eso, la versión pública, nada de lo que sigue existe: ni carpeta puente-tati, ni canal, ni
-// entradas en el menú, ni latido en el buzón):
-//   - crea el estado del juego (tati/estado.mjs), el cerebro (tati/cerebro.mjs) y, con el núcleo, las acciones
-//     (tati/acciones.mjs), y se los pasa al núcleo;
-//   - los `relevo-<pid>.*` de relevos que ya no viven (process.kill(pid, 0), como el relevo) van a la cuarentena de datos,
-//     al arrancar y cada 30 minutos (salvo el canal que tiene un pedido en curso);
-//   - atiende los canales `relevo-<pid>` (tati/correo.mjs) desde el arranque con acciones.ejecutar ({estado: 'hecho',
-//     resultado}); lo para al salir. Mientras no hay núcleo (p. ej. aún no se sabe la carpeta de AddOns) contesta
-//     `{error: 'app_preparandose'}` y, cerrándose, `{error: 'app_cerrandose'}`, sin ejecutar nada. El juego abierto o
-//     cerrado para las acciones es el de la captura;
-//   - la bandeja enseña el submenú «Cerebro» (IA de SnetForever / TATI) y «Preparar el complemento para TATI». Con el
-//     cerebro TATI, la línea del motor es «Cerebro: TATI (conectada | no responde)» con cerebro.comprobar() (al
-//     arrancar, cada 30 minutos y desde «Comprobar»); la app nunca abre TATI;
-//   - «Cerebro» guarda `puenteTati.cerebro` (guardarCerebro) y vuelve a publicar el estado; el complemento se genera
-//     (tati/complemento.mjs, con el SnetForever.vbs de rutasLanzador) y se abre su carpeta.
-//   deps de las pruebas: crearCerebro, crearAcciones, generarComplemento, pidVivo y atender.
 // Al salir (menú «Salir», `datos/salir.peticion` o una señal): captura, timbres (`timbres.parar()`, sin dejar ningún `.fuera`),
 // bandeja (por su PID) y se suelta el cerrojo. Nada se borra: el cerrojo se vacía (pid 0) y las peticiones van a la
 // cuarentena de datos.
@@ -64,21 +48,14 @@
 // arrancar(argv, entorno, deps) -> Promise<{codigo?, parar(), terminado, listo, nucleo, cerrada}>
 //   - con `codigo` definido, la app ya acabó (3 = ya abierta, 2 = AddOns mal, 0 = --preparar y --probar-ia);
 //   - sin `codigo`, sigue viva: `listo` acaba cuando el buzón de estado está escrito; `terminado`, cuando se cerró del todo.
-//   deps (solo cambian en las pruebas): raizVolumen, salida, errores, idioma, comprobar {claude, codex}, motor, lanzarBandeja,
-//   lanzarCaptura, abrir, existe (de carpetaAddOns y candidatasJuego), infoProceso, reloj (una función `ahora`, o un objeto
-//   con `ahora` y/o setTimeout, setInterval, clearTimeout y clearInterval para los temporizadores de la tarea 13),
-//   intervalos {motores, refresco, peticion, reintentoAddons, primeraActualizacion, actualizacion, aplicar, avisos} y, desde
-//   la tarea 13: juego ({consultar}, de juego.mjs), actualizador (una función como crearActualizador), propia ({esInstalada,
-//   aplicarApp, limpiarVersiones, reiniciar}, de propia.mjs), clavePublica, abrirUrl, abrirCarpeta y copiar (el
-//   portapapeles). `juego` y `actualizador` también se aceptan en `entorno`.
-// El entorno de las pruebas: SNF_DATOS, SNF_ADDONS, SNF_CLAUDE, SNF_CODEX, SNF_IDIOMA (es|en), SNF_BASE (carpeta de la base;
-// por defecto `<AddOns>\SnetForever_Misiones`), SNF_INSTALACION y SNF_CUARENTENA.
+// El entorno de las pruebas: SNF_DATOS, SNF_ADDONS, SNF_AGY, SNF_T3, SNF_CLAUDE, SNF_CODEX, SNF_IDIOMA (es|en), SNF_BASE
+// (carpeta de la base; por defecto `<AddOns>\SnetForever_Misiones`), SNF_INSTALACION y SNF_CUARENTENA.
 import * as fsReal from 'node:fs';
 import { join, resolve, win32 } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from './version.mjs';
-import { carpetaDatos, leerConfig, carpetaAddOns, cuarentenaNueva, sello, carpetaInstalacion, cuarentenaComponentes } from './rutas.mjs';
+import { carpetaDatos, carpetaTrabajo, leerConfig, carpetaAddOns, cuarentenaNueva, sello, carpetaInstalacion, cuarentenaComponentes } from './rutas.mjs';
 import { crearActualizador } from './actualizar/actualizador.mjs';
 import * as propiaReal from './actualizar/propia.mjs';
 import { CLAVE_PUBLICA } from './actualizar/clave-publica.mjs';
@@ -98,9 +75,13 @@ import { crearNucleo } from './nucleo.mjs';
 import { lanzarCaptura as lanzarCapturaReal, crearLector } from './captura.mjs';
 import { lanzarBandeja as lanzarBandejaReal, abrirRuta } from './bandeja.mjs';
 import * as motorReal from './motor.mjs';
+import { MOTORES, VALORES_MOTOR } from './motor.mjs';
+import { comprobar as comprobarAgy, resolverAgy } from './agy.mjs';
+import { comprobar as comprobarT3, resolverT3, vincularProyecto as vincularProyectoT3 } from './t3.mjs';
 import { comprobar as comprobarClaude, resolverClaude } from './claude.mjs';
 import { comprobar as comprobarCodex, resolverCodex } from './codex.mjs';
-import { TEXTOS_APP, textoBandejaMotor, textoMotorCorto, textoSinMotor } from './textos.mjs';
+import { NOMBRES_MOTOR, TEXTOS_APP, textoBandejaMotor, textoMotorCorto, textoSinMotor } from './textos.mjs';
+import { textoDetalleMotor } from './textos-motores.mjs';
 import { raizDelJuego } from './menuAvisos.mjs';
 import { enviar } from './actualizar/red.mjs';
 import { crearIndice, CARPETA_GUIAS } from './biblioteca/indice.mjs';
@@ -110,7 +91,6 @@ import { leerPortapapeles } from './navegador.mjs';
 import { crearClienteBlizzard } from './comercio/blizzard.mjs';
 import { leerCredenciales } from './comercio/credenciales.mjs';
 import { crearHistorial as crearHistorialComercio } from './comercio/historial.mjs';
-import { crearMedidorSalen, casasHordaDe } from './comercio/medir-salen.mjs';
 import { crearCatalogo } from './comercio/objetos.mjs';
 import { crearRegional } from './comercio/regional.mjs';
 import { escribirPrecios } from './comercio/precios-lua.mjs';
@@ -119,12 +99,6 @@ import { crearProgramadorComercio, ESPERA_SIN_CASA_MS } from './comercio/program
 import { crearMisionesApi } from './comercio/misiones-api.mjs';
 import { fuenteDeComercio } from './comercio/ia.mjs';
 import { arranqueConWindows, ponerArranqueConWindows, rutasLanzador } from './inicio.mjs';
-import { puenteDe, carpetaPuente, guardarCerebro } from './tati/config.mjs';
-import { crearEstadoJuego } from './tati/estado.mjs';
-import { crearCerebro } from './tati/cerebro.mjs';
-import { crearAcciones } from './tati/acciones.mjs';
-import { generarComplemento } from './tati/complemento.mjs';
-import { atender } from './tati/correo.mjs';
 export const TOLERANCIA_INICIO_MS = 10_000; // lo que puede diferir la hora de inicio guardada de la que da Windows
 // Task 8, ronda 2: desde el núcleo 0.7.0 el comercio es un addon aparte (SnetForever_Comercio) que trae el actualizador.
 const NUCLEO_CON_COMERCIO_APARTE = '0.7.0';
@@ -144,10 +118,9 @@ export const PERIODOS = {
     // fase 5, tarea 13 (R5: a los 2 min y cada 24 h; aplicar cada minuto; avisos cada 10 min)
     primeraActualizacion: 120_000, primeraTrasActualizar: 10_000, reintentoComercio: 5 * 60_000, actualizacion: 24 * 3600_000, aplicar: 60_000, avisos: 10 * 60_000,
 };
-const MOTORES = ['claude', 'codex'];
-const VALORES_MOTOR = ['auto', 'claude', 'codex'];
 const SISTEMA_PRUEBA = 'Eres una comprobación de conexión. Contesta exactamente lo que se te pide, sin añadir nada.';
 const PREGUNTA_PRUEBA = 'Responde solo: OK';
+const IDIOMAS_VALIDOS = ['auto', 'es', 'en'];
 const dormir = (ms) => new Promise((resolver) => setTimeout(resolver, ms));
 // F10: con el juego abierto, SnetForever.lua no se lee hasta que lleva esto sin cambiar (el juego podría estar escribiéndolo).
 const ESPERA_ARCHIVO_MS = 30_000;
@@ -170,14 +143,15 @@ export function idiomaDeWindows(env = process.env) {
     return /^es\b/i.test(locale) ? 'es' : 'en';
 }
 /**
- * El idioma de la app (bandeja, globos, avisos): SNF_IDIOMA; si no, el del juego, que es el que el jugador ve (el
- * `textLocale` de `WTF\Config.wtf`, dos carpetas por encima de la de AddOns: `es??` → `es`, cualquier otro → `en`); si
- * no se sabe la carpeta o no se puede leer, el de Windows. Pedido del autor (11-nov): con Windows en inglés y el juego
- * en español, la bandeja salía en inglés.
+ * El idioma de la app (bandeja, ventana de ajustes, globos, avisos): SNF_IDIOMA; si no, `config.idioma` ('es'|'en');
+ * si no, el del juego (`textLocale` de `WTF\Config.wtf`, dos carpetas por encima de la de AddOns: `es??` → `es`,
+ * cualquier otro → `en`); si no se sabe la carpeta o no se puede leer, el de Windows.
  */
 export function idiomaDeLaApp({ env = process.env, config = null, leer = (ruta) => fsReal.readFileSync(ruta, 'utf8') } = {}) {
     if (env.SNF_IDIOMA === 'es' || env.SNF_IDIOMA === 'en')
         return env.SNF_IDIOMA;
+    if (config?.idioma === 'es' || config?.idioma === 'en')
+        return config.idioma;
     let addons = null;
     try {
         addons = carpetaAddOns({ config: config || {}, env });
@@ -325,14 +299,13 @@ export async function tomarCerrojo(datos, { fs = fsReal, info = infoProceso, pid
     rotarViejos(fs, datos, entorno);
     return { ok: true, soltar };
 }
-// ---------- config.motor ----------
+// ---------- config.json atómico ----------
 /**
- * Guarda `config.motor` (auto | claude | codex) en `datos/config.json`, de forma atómica y conservando lo demás. Una config
- * que no se puede leer va a `datos/cuarentena/` en vez de perderse. Lanza un error si el valor no es válido.
+ * Actualiza parcialmente `datos/config.json` de forma atómica conservando las demás claves. Si `config.json` existe pero
+ * no se puede leer como objeto JSON, se aparta a `datos/cuarentena/` (nunca se borra). `parche` puede ser un objeto
+ * parcial o una función `(actual) => siguiente`.
  */
-export async function guardarMotor(datos, valor, { fs = fsReal, entorno = process.env } = {}) {
-    if (!VALORES_MOTOR.includes(valor))
-        throw new Error('motor no válido');
+export async function guardarConfigParcial(datos, parche, { fs = fsReal, entorno = process.env } = {}) {
     const ruta = join(datos, 'config.json');
     let config = {};
     if (fs.existsSync(ruta)) {
@@ -350,13 +323,44 @@ export async function guardarMotor(datos, valor, { fs = fsReal, entorno = proces
         if (!valida)
             fs.renameSync(ruta, join(cuarentenaNueva({ ...entorno, SNF_DATOS: datos }), 'config.json'));
     }
+    let siguiente;
+    if (typeof parche === 'function') {
+        const res = parche({ ...config });
+        if (!res || typeof res !== 'object' || Array.isArray(res))
+            throw new Error('config no válida');
+        siguiente = res;
+    }
+    else if (parche && typeof parche === 'object' && !Array.isArray(parche)) {
+        siguiente = { ...config };
+        for (const [k, v] of Object.entries(parche)) {
+            if (v === undefined)
+                delete siguiente[k];
+            else
+                siguiente[k] = v;
+        }
+    }
+    else {
+        throw new Error('parche no válido');
+    }
     fs.mkdirSync(datos, { recursive: true });
     const mover = (origen, nombre) => fs.renameSync(origen, join(cuarentenaNueva({ ...entorno, SNF_DATOS: datos }), nombre));
-    await escribirAtomico(fs, ruta, JSON.stringify({ ...config, motor: valor }, null, 2), { mover });
+    await escribirAtomico(fs, ruta, JSON.stringify(siguiente, null, 2), { mover });
+    return siguiente;
+}
+/**
+ * Guarda `config.motor` (auto | agy | t3 | claude | codex) en `datos/config.json`, de forma atómica y conservando lo
+ * demás. Una config que no se puede leer va a `datos/cuarentena/` en vez de perderse. Lanza un error si el valor no es válido.
+ */
+export async function guardarMotor(datos, valor, { fs = fsReal, entorno = process.env } = {}) {
+    if (!VALORES_MOTOR.includes(valor))
+        throw new Error('motor no válido');
+    await guardarConfigParcial(datos, { motor: valor }, { fs, entorno });
 }
 // ---------- comprobar los motores ----------
 async function comprobarAmbos(comprobar) {
     const pedir = async (m) => {
+        if (typeof comprobar?.[m] !== 'function')
+            return { estado: 'sin_instalar' };
         try {
             const e = await comprobar[m]();
             return e && typeof e === 'object' ? e : { estado: 'desconocido' };
@@ -365,23 +369,26 @@ async function comprobarAmbos(comprobar) {
             return { estado: 'desconocido', motivo: 'no se pudo comprobar la cuenta' };
         }
     };
-    const [claude, codex] = await Promise.all(MOTORES.map(pedir));
-    return { claude, codex };
+    const resultados = await Promise.all(MOTORES.map(pedir));
+    const salida = {};
+    for (let i = 0; i < MOTORES.length; i++)
+        salida[MOTORES[i]] = resultados[i];
+    return salida;
 }
 /**
- * Lo que hace `--probar-ia` (solo la lanza el controlador, nunca las pruebas automáticas): comprueba los dos motores y, si
- * hay uno listo, hace UNA pregunta mínima con el modelo rápido. → {motor, estado, texto, ms}. Sin motor listo no pregunta:
- * estado = «sin_motor» (o el del motor forzado) y el texto dice cómo está cada uno.
+ * Lo que hace `--probar-ia` (y el botón «Probar respuesta IA»): comprueba los 4 motores y, si hay uno listo, hace UNA
+ * pregunta mínima con el modelo rápido. → {motor, estado, texto, ms}. Sin motor listo no pregunta: estado = «sin_motor»
+ * (o el del motor forzado) y el texto dice cómo está cada uno.
  */
-export async function probarIA({ config = {}, comprobar, motor = motorReal, tiempoMax } = {}) {
+export async function probarIA({ config = {}, comprobar, motor = motorReal, tiempoMax, env, idioma = 'es' } = {}) {
     const estados = await comprobarAmbos(comprobar);
     const e = motor.elegirMotor(config, estados, 'haiku');
     if (e.error) {
-        const texto = e.error === 'sin_motor' ? textoSinMotor(estados) : String(estados[e.motor]?.motivo || e.error);
+        const texto = e.error === 'sin_motor' ? textoSinMotor(estados, idioma) : String(estados[e.motor]?.motivo || e.error);
         return { motor: e.motor || null, estado: e.error, texto, ms: 0 };
     }
     const t0 = Date.now();
-    const r = await motor.preguntar({ config, estados, iaModelo: 'haiku', sistema: SISTEMA_PRUEBA, entrada: PREGUNTA_PRUEBA, tiempoMax });
+    const r = await motor.preguntar({ config, estados, iaModelo: 'haiku', sistema: SISTEMA_PRUEBA, entrada: PREGUNTA_PRUEBA, tiempoMax, env });
     const ms = Number.isFinite(r.ms) ? r.ms : Date.now() - t0;
     if (!r.ok)
         return { motor: r.motor || e.motor, estado: r.tipo || 'fallo', texto: String(r.detalle || ''), ms };
@@ -389,21 +396,54 @@ export async function probarIA({ config = {}, comprobar, motor = motorReal, tiem
 }
 export async function arrancar(argv = process.argv.slice(2), entorno = process.env, deps = {}) {
     const banderas = new Set(argv);
-    const idioma = deps.idioma || idiomaDeLaApp({ env: entorno, config: (() => { try {
+    const leerConfigSeguro = () => {
+        try {
             return leerConfig(entorno);
         }
         catch {
-            return null;
-        } })() });
-    const T = TEXTOS_APP[idioma];
+            return {};
+        }
+    };
+    let idiomaActual = deps.idioma || idiomaDeLaApp({ env: entorno, config: leerConfigSeguro() });
+    let T = TEXTOS_APP[idiomaActual] || TEXTOS_APP.es;
     const fs = fsReal;
     const salida = deps.salida || ((texto) => process.stdout.write(`${texto}\n`));
     const errores = deps.errores || ((texto) => process.stderr.write(`${texto}\n`));
     const datos = carpetaDatos(entorno);
     const motor = deps.motor || motorReal;
+    const envConRutas = (config) => {
+        const e = { ...entorno };
+        if (!e.SNF_CLAUDE && typeof config?.claude?.ruta === 'string' && config.claude.ruta.trim())
+            e.SNF_CLAUDE = config.claude.ruta.trim();
+        if (!e.SNF_CODEX && typeof config?.codex?.ruta === 'string' && config.codex.ruta.trim())
+            e.SNF_CODEX = config.codex.ruta.trim();
+        return e;
+    };
+    const trabajoActual = () => {
+        try {
+            return carpetaTrabajo(entorno);
+        }
+        catch {
+            return undefined;
+        }
+    };
     const comprobadores = deps.comprobar || {
-        claude: () => comprobarClaude(resolverClaude({ env: entorno })),
-        codex: () => comprobarCodex(resolverCodex({ env: entorno })),
+        agy: () => {
+            const cfg = leerConfigSeguro();
+            return comprobarAgy(resolverAgy({ config: cfg, env: entorno }), { env: entorno });
+        },
+        t3: () => {
+            const cfg = leerConfigSeguro();
+            return comprobarT3(resolverT3({ config: cfg, env: entorno }), { configT3: cfg?.t3, trabajo: trabajoActual(), env: entorno });
+        },
+        claude: () => {
+            const cfg = leerConfigSeguro();
+            return comprobarClaude(resolverClaude({ env: envConRutas(cfg) }));
+        },
+        codex: () => {
+            const cfg = leerConfigSeguro();
+            return comprobarCodex(resolverCodex({ env: envConRutas(cfg) }));
+        },
     };
     const ahora = typeof deps.reloj === 'function' ? deps.reloj : deps.reloj?.ahora ? () => deps.reloj.ahora() : Date.now;
     const periodos = { ...PERIODOS, ...(deps.intervalos || {}) };
@@ -442,7 +482,8 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         }
     }
     if (banderas.has('--probar-ia')) {
-        const resultado = await probarIA({ config: leerConfig(entorno), comprobar: comprobadores, motor });
+        const cfg = leerConfig(entorno);
+        const resultado = await probarIA({ config: cfg, comprobar: comprobadores, motor, env: envConRutas(cfg), idioma: idiomaActual });
         salida(JSON.stringify(resultado));
         return acabar(0, { resultado });
     }
@@ -513,59 +554,13 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         instalador: [], versionBase: null,
         // comercio, Task 8: si el acceso directo de la carpeta Inicio existe (null: aún no se sabe)
         inicio: null, cambiandoInicio: false,
+        comprobando: false, probando: false, vinculandoT3: false, banner: null,
     };
     const inicio = deps.inicio || {
         consultar: () => arranqueConWindows(),
         poner: (activo) => ponerArranqueConWindows(activo, { ...rutasLanzador({ instalada, instalacion }), cuarentena: () => cuarentenaNueva({ ...entorno, SNF_DATOS: datos }) }),
     };
-    // ---------- S8: el puente con TATI (solo con puenteTati.activo: true; si no, `tati` es null y nada de esto existe) ----------
-    const tati = (() => {
-        let activo = false;
-        try {
-            activo = puenteDe(leerConfig(entorno)).activo;
-        }
-        catch {
-            activo = false;
-        }
-        if (!activo)
-            return null;
-        const carpeta = carpetaPuente(datos);
-        try {
-            return {
-                carpeta,
-                estadoJuego: crearEstadoJuego({ datos, fs }),
-                cerebro: (deps.crearCerebro || crearCerebro)({ carpeta, fs }),
-                acciones: null, // con el núcleo (hace falta la carpeta de la base)
-                correo: null,
-            };
-        }
-        catch (e) {
-            log('error', `puente con TATI: no arrancó (${e?.code || e?.name || 'Error'})`);
-            return null;
-        }
-    })();
-    if (tati)
-        log('info', 'puente con TATI: activo');
-    // El cerebro elegido ahora (puede cambiar desde el menú); sin el puente, siempre el de siempre.
-    const cerebroElegido = () => {
-        if (!tati)
-            return 'snetforever';
-        try {
-            return puenteDe(leerConfig(entorno)).cerebro;
-        }
-        catch {
-            return 'snetforever';
-        }
-    };
-    const ultimoTati = () => {
-        try {
-            return tati.cerebro.ultimo() === 'ok' ? 'ok' : 'desconocido';
-        }
-        catch {
-            return 'desconocido';
-        }
-    };
-    // ---------- la bandeja: lo que enseña ----------
+    // ---------- la bandeja y la ventana de ajustes: lo que enseñan ----------
     const lineaPregunta = () => {
         if (estado.ultimaPregunta === null)
             return T.preguntaNinguna;
@@ -582,37 +577,105 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             return T.juego.minimizado;
         return c.primerPlano ? T.juego.listo : T.juego.segundoPlano;
     };
-    function refrescar() {
+    function pistaDeMotor(id, info) {
+        const estEfectivo = info?.estado === 'sin_sesion' && info?.servidorCerrado
+            ? 'servidor_cerrado'
+            : (typeof info?.estado === 'string' ? info.estado : 'desconocido');
+        if (estEfectivo === 'ok') {
+            if (id === 'agy' && Array.isArray(info?.modelos) && info.modelos.length > 0) {
+                const muestra = info.modelos.slice(0, 3).join(', ');
+                return `${T.ui.pistas.ok} (${muestra})`;
+            }
+            return T.ui.pistas.ok;
+        }
+        if (typeof info?.motivo === 'string' && info.motivo.trim()) {
+            const traducido = textoDetalleMotor(info.motivo, idiomaActual);
+            if (traducido && traducido !== 'motivo desconocido' && traducido !== 'unknown reason')
+                return traducido;
+        }
+        return T.ui.pistas[estEfectivo] || T.ui.pistas.desconocido;
+    }
+    function construirEstadoUi(config, eleccion, captura, textoJuego, { forzarCampos = false } = {}) {
+        const estMotor = (id) => {
+            const info = estado.estados?.[id] || { estado: 'desconocido' };
+            const estEfectivo = info.estado === 'sin_sesion' && info.servidorCerrado
+                ? 'servidor_cerrado'
+                : (typeof info.estado === 'string' ? info.estado : 'desconocido');
+            return {
+                estado: estEfectivo,
+                version: typeof info.version === 'string' ? info.version : '',
+                motivo: pistaDeMotor(id, info),
+            };
+        };
+        const agyInfo = estado.estados?.agy;
+        const t3Info = estado.estados?.t3;
+        const estadoJuego = captura?.juego === true ? (captura.primerPlano ? 'ok' : 'aviso') : 'inactivo';
+        return {
+            version: VERSION,
+            idioma: config.idioma === 'es' || config.idioma === 'en' ? config.idioma : 'auto',
+            idiomaEfectivo: idiomaActual,
+            juego: { texto: textoJuego || T.juego.no, estado: estadoJuego },
+            motorElegido: VALORES_MOTOR.includes(config.motor) ? config.motor : 'auto',
+            motorActivo: eleccion && !eleccion.error ? eleccion.motor : null,
+            inicio: estado.inicio === true,
+            autoActualizar: config.actualizaciones?.auto !== false,
+            comprobando: estado.comprobando === true,
+            probando: estado.probando === true,
+            vinculandoT3: estado.vinculandoT3 === true,
+            banner: estado.banner,
+            forzarCampos: forzarCampos === true,
+            motores: {
+                agy: {
+                    ...estMotor('agy'),
+                    ruta: typeof config.agy?.ruta === 'string' ? config.agy.ruta : '',
+                    modelo: typeof config.agy?.modelo === 'string' ? config.agy.modelo : '',
+                    modelos: Array.isArray(agyInfo?.modelos) ? agyInfo.modelos : [],
+                },
+                t3: {
+                    ...estMotor('t3'),
+                    ruta: typeof config.t3?.ruta === 'string' ? config.t3.ruta : '',
+                    baseDir: typeof config.t3?.baseDir === 'string' ? config.t3.baseDir : '',
+                    proyecto: typeof config.t3?.proyecto === 'string' ? config.t3.proyecto : '',
+                    proveedor: typeof config.t3?.proveedor === 'string' ? config.t3.proveedor : '',
+                    modelo: typeof config.t3?.modelo === 'string' ? config.t3.modelo : '',
+                    vinculado: t3Info?.vinculado === true,
+                    servidorCerrado: t3Info?.servidorCerrado === true,
+                },
+                claude: {
+                    ...estMotor('claude'),
+                    ruta: typeof config.claude?.ruta === 'string' ? config.claude.ruta : '',
+                },
+                codex: {
+                    ...estMotor('codex'),
+                    ruta: typeof config.codex?.ruta === 'string' ? config.codex.ruta : '',
+                },
+            },
+            textos: T.ui,
+        };
+    }
+    function refrescar({ forzarCampos = false } = {}) {
         if (parado || !app.bandeja)
             return;
         try {
             const config = leerConfig(entorno);
-            // S8: con el cerebro TATI, la línea del motor dice si TATI contesta (los motores no se usan)
-            const conTati = tati !== null && puenteDe(config).cerebro === 'tati';
             const eleccion = estado.estados ? motor.elegirMotor(config, estado.estados) : null;
-            let lineaMotor = estado.estados ? textoBandejaMotor(eleccion, estado.estados, idioma) : T.comprobando;
-            if (conTati)
-                lineaMotor = T.cerebroTati[ultimoTati()];
+            const lineaMotor = estado.estados ? textoBandejaMotor(eleccion, estado.estados, idiomaActual) : T.comprobando;
             const captura = app.captura ? app.captura.estadoCaptura() : null;
             const textoJuego = lineaJuego();
             const items = [estado.extra, estado.avisoBase, lineaMotor, textoJuego, lineaPregunta()].filter(Boolean);
             let icono = 'ok';
-            if (estado.extra || (!conTati && eleccion && eleccion.error))
+            if (estado.extra || (eleccion && eleccion.error))
                 icono = 'error';
             else if ((captura && captura.error) || estado.avisoBase || estado.roto || estado.reinstalar)
                 icono = 'aviso';
-            else if (conTati && ultimoTati() !== 'ok')
-                icono = 'aviso';
-            let motorCorto = estado.estados ? textoMotorCorto(eleccion, estado.estados, idioma) : T.comprobando;
-            if (conTati)
-                motorCorto = lineaMotor;
+            const motorCorto = estado.estados ? textoMotorCorto(eleccion, estado.estados, idiomaActual) : T.comprobando;
             const tooltip = captura && captura.error ? T.capturaError(captura.error) : [motorCorto, textoJuego].filter(Boolean).join(' · ');
             app.bandeja.estado(items[0], icono, { lineas: items.slice(1), tooltip });
             app.bandeja.motor(VALORES_MOTOR.includes(config.motor) ? config.motor : 'auto');
-            // S8: solo con el puente se manda (y se repite como `motor`); sin él, la bandeja deja ocultas sus entradas
-            if (tati)
-                app.bandeja.cerebro?.({ visible: true, valor: conTati ? 'tati' : 'snetforever' });
             enviarEntradas();
+            const enviarUi = app.bandeja.actualizar || app.bandeja.ui;
+            if (typeof enviarUi === 'function')
+                enviarUi(construirEstadoUi(config, eleccion, captura, textoJuego, { forzarCampos }));
         }
         catch (e) {
             log('aviso', `bandeja: no se pudo poner al día (${e?.code || e?.name || 'Error'})`);
@@ -661,20 +724,28 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             return conVersion && estado.versiones[i] ? `${nombreDe(i)} ${estado.versiones[i]}` : nombreDe(i);
         }).join(', ');
     }
-    // ---------- comprobar los dos motores ----------
+    // ---------- comprobar los motores ----------
     let cadenaComprobar = Promise.resolve();
     async function comprobarUnaVez() {
         if (parado)
             return;
-        const estados = await comprobarAmbos(comprobadores);
+        estado.comprobando = true;
+        refrescar();
+        let estados;
+        try {
+            estados = await comprobarAmbos(comprobadores);
+        }
+        finally {
+            estado.comprobando = false;
+        }
         if (parado)
             return;
         estado.estados = estados;
         const eleccion = motor.elegirMotor(leerConfig(entorno), estados);
-        const huella = `${estados.claude.estado}|${estados.codex.estado}|${eleccion.motor || ''}`;
+        const huella = `${MOTORES.map((m) => estados[m].estado).join('|')}|${eleccion.motor || ''}`;
         const cambio = huella !== estado.huella;
         estado.huella = huella;
-        log('info', `motores: claude ${estados.claude.estado}, codex ${estados.codex.estado}`);
+        log('info', `motores: ${MOTORES.map((m) => `${m} ${estados[m].estado}`).join(', ')}`);
         refrescar();
         // El buzón solo se vuelve a escribir (y a tocar su timbre) si algo cambió, y la primera vez siempre.
         if (app.nucleo && (cambio || !estado.publicado)) {
@@ -693,26 +764,22 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         cadenaComprobar = hecho.catch(() => { });
         return hecho;
     }
-    // ---------- el menú de la bandeja ----------
+    // ---------- el menú de la bandeja y la ventana de ajustes ----------
     function alMenu(accion, valor) {
-        if (accion === 'comprobar') {
+        if (accion === 'abrir_ventana') {
+            refrescar();
+        }
+        else if (accion === 'comprobar') {
             comprobarMotores().catch(() => { });
-            comprobarTati().catch(() => { });
         }
-        else if (accion === 'cerebro') {
-            elegirCerebro(valor).catch(() => { });
-        }
-        else if (accion === 'complemento_tati') {
-            prepararComplemento();
-        }
-        else if (accion === 'registro') {
+        else if (accion === 'registro' || accion === 'abrir_registro') {
             const registro = join(datos, 'registro.log');
             (deps.abrir || abrirRuta)(fs.existsSync(registro) ? registro : datos);
         }
-        else if (accion === 'carpeta') {
+        else if (accion === 'carpeta' || accion === 'abrir_datos') {
             (deps.abrir || abrirRuta)(datos);
         }
-        else if (accion === 'guias') {
+        else if (accion === 'guias' || accion === 'abrir_guias') {
             abrirGuias();
         }
         else if (accion === 'enlace') {
@@ -721,10 +788,22 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         else if (accion === 'enlaces') {
             actualizarTodosLosEnlaces().catch((e) => log('aviso', `biblioteca: «Actualizar los enlaces» falló (${e?.code || 'ERROR'})`));
         }
-        else if (accion === 'motor') {
+        else if (accion === 'motor' || accion === 'elegir_motor') {
             elegirDesdeElMenu(valor).catch(() => { });
         }
-        else if (accion === 'actualizar') {
+        else if (accion === 'cambiar_idioma') {
+            cambiarIdioma(valor).catch(() => { });
+        }
+        else if (accion === 'vincular_t3') {
+            vincularT3DesdeUi(valor).catch(() => { });
+        }
+        else if (accion === 'guardar_config_motores') {
+            guardarConfigMotoresDesdeUi(valor).catch(() => { });
+        }
+        else if (accion === 'probar_ia_ventana') {
+            probarIaDesdeVentana().catch(() => { });
+        }
+        else if (accion === 'actualizar' || accion === 'buscar_actualizaciones') {
             if (app.actualizador) {
                 buscarActualizaciones().catch(() => { });
             }
@@ -738,8 +817,11 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         else if (accion === 'avisos' || accion === 'avisos_archivo' || accion === 'avisos_copiar') {
             mandarAvisos(accion).catch(() => { });
         }
-        else if (accion === 'inicio') {
-            cambiarInicio().catch(() => { });
+        else if (accion === 'inicio' || accion === 'cambiar_inicio') {
+            cambiarInicio(typeof valor === 'boolean' ? valor : undefined).catch(() => { });
+        }
+        else if (accion === 'cambiar_auto_actualizar') {
+            cambiarAutoActualizar(typeof valor === 'boolean' ? valor : undefined).catch(() => { });
         }
         else if (accion === 'salir') {
             parar().catch(() => { });
@@ -1107,7 +1189,8 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         }
     }
     // ---------- tarea 13: los avisos de fallo (menuAvisos.mjs) ----------
-    const menuAvisos = crearMenuAvisos({ env: entorno, idioma, abrirUrl: deps.abrirUrl, abrirCarpeta: deps.abrirCarpeta, copiar: deps.copiar });
+    const crearElMenuAvisos = () => crearMenuAvisos({ env: entorno, idioma: idiomaActual, abrirUrl: deps.abrirUrl, abrirCarpeta: deps.abrirCarpeta, copiar: deps.copiar });
+    let menuAvisos = crearElMenuAvisos();
     function contarAvisos() {
         estado.avisos = menuAvisos.pendientes(estado.addonsPreparados);
         refrescar();
@@ -1136,7 +1219,7 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
     const clienteDe = (region) => {
         if (!clientesBlizzard.has(region)) {
             clientesBlizzard.set(region, (deps.clienteBlizzard || crearClienteBlizzard)({
-                region, locale: idioma === 'es' ? 'es_MX' : 'en_US', enviar,
+                region, locale: idiomaActual === 'es' ? 'es_MX' : 'en_US', enviar,
                 credenciales: () => leerCredenciales(datos, { registrar: (texto) => log('aviso', texto) }),
             }));
         }
@@ -1261,16 +1344,9 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
     // El historial y el catálogo del comercio: unos solos para el programador y para la IA (Task 17a), así el disco se lee
     // una vez y la IA ve las fotos nuevas en cuanto entran. Crearlos no lee nada (cada uno carga al primer uso).
     // El historial viejo (JSON, app 0.6.0), una vez convertido y guardado en el formato nuevo, va a la cuarentena de datos.
-    // F9m (temporal): el contador de «Salen al día» mira los pares de la casa de la Horda 48 horas y se apaga solo.
-    const medidorSalen = crearMedidorSalen({
-        fs, carpeta: carpetaComercio,
-        casasHorda: () => casasHordaDe(estadoComercio.identidad(), estadoComercio.conocidas()),
-        registrar: (nivel, texto) => log(nivel, texto),
-    });
     const historialComercio = crearHistorialComercio({
         fs, carpeta: carpetaComercio, cuarentena: () => cuarentenaNueva({ ...entorno, SNF_DATOS: datos }),
         registrar: (nivel, texto) => log(nivel, texto),
-        alPar: medidorSalen.alPar,
     });
     const regionalComercio = crearRegional({ fs, carpeta: carpetaComercio, registrar: (nivel, texto) => log(nivel, texto) });
     const catalogoComercio = crearCatalogo({
@@ -1329,14 +1405,15 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
             log('aviso', `arrancar con Windows: no se pudo saber si está puesto (${e?.code || 'ERROR'})`);
         }
     }
-    // Desde el menú: lo pone si no está y lo quita (a la cuarentena) si está. Si falla, un globo y la marca no cambia.
-    async function cambiarInicio() {
+    // Desde el menú o la ventana: lo pone si no está y lo quita (a la cuarentena) si está (o aplica el valor explícito).
+    async function cambiarInicio(valorDeseado) {
         if (estado.cambiandoInicio || parado)
             return;
         estado.cambiandoInicio = true;
         try {
             const actual = estado.inicio ?? ((await inicio.consultar())?.activo === true);
-            const r = await inicio.poner(!actual);
+            const destino = typeof valorDeseado === 'boolean' ? valorDeseado : !actual;
+            const r = await inicio.poner(destino);
             estado.inicio = r?.activo === true;
             log('info', `arrancar con Windows: ${estado.inicio ? 'puesto' : 'quitado'}`);
         }
@@ -1346,8 +1423,10 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         }
         finally {
             estado.cambiandoInicio = false;
-            if (!parado && estado.inicio !== null)
+            if (!parado && estado.inicio !== null) {
                 app.bandeja?.inicio?.(estado.inicio);
+                refrescar();
+            }
         }
     }
     // F5-3: archivo y portapapeles primero (marcan todos); la issue de GitHub, en segundo lugar (solo los incluidos).
@@ -1373,187 +1452,182 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         app.bandeja?.motor(valor);
         await comprobarMotores();
     }
-    // ---------- S8: el puente con TATI (todo esto no hace nada sin `tati`) ----------
-    // Pregunta a TATI si contesta (cerebro.comprobar recuerda 60 s), solo con el cerebro TATI: la línea del motor lo dice
-    // y, si cambió, el buzón se vuelve a publicar (la cabecera lleva el estado de TATI). Una sola a la vez.
-    let comprobandoTati = null;
-    function comprobarTati() {
-        if (!tati || parado || cerebroElegido() !== 'tati')
-            return Promise.resolve();
-        if (comprobandoTati)
-            return comprobandoTati;
-        comprobandoTati = (async () => {
-            const antes = ultimoTati();
-            try {
-                await tati.cerebro.comprobar();
-            }
-            catch {
-                // se queda con lo último que se supo
-            }
-            if (parado)
-                return;
-            const ahoraTati = ultimoTati();
-            if (ahoraTati !== antes)
-                log('info', `tati: ${ahoraTati === 'ok' ? 'conectada' : 'no responde'}`);
-            refrescar();
-            if (ahoraTati !== antes && app.nucleo && estado.publicado)
-                await app.nucleo.publicarEstado(estado.estados || undefined);
-        })().catch(() => { }).finally(() => {
-            comprobandoTati = null;
-        });
-        return comprobandoTati;
+    // ---------- acciones de la ventana de configuración ----------
+    const textoLimpio = (v) => (typeof v === 'string' ? v.trim() : '');
+    function fusionarSeccionConfig(actual, entrada, claves) {
+        const base = actual && typeof actual === 'object' && !Array.isArray(actual) ? { ...actual } : {};
+        if (!entrada || typeof entrada !== 'object')
+            return base;
+        for (const k of claves) {
+            if (!(k in entrada))
+                continue;
+            const t = textoLimpio(entrada[k]);
+            if (t)
+                base[k] = t;
+            else
+                delete base[k];
+        }
+        return base;
     }
-    // Desde el menú «Cerebro»: guarda `puenteTati.cerebro` y vuelve a publicar el estado (la cabecera cambia con el
-    // cerebro). De una en una, en orden.
-    let cadenaCerebro = Promise.resolve();
-    function elegirCerebro(valor) {
-        const trabajo = async () => {
-            if (!tati || parado || (valor !== 'snetforever' && valor !== 'tati'))
-                return;
-            try {
-                await guardarCerebro(datos, valor, { fs, entorno });
-            }
-            catch (e) {
-                log('aviso', `no se pudo guardar el cerebro elegido (${e?.code || 'ERROR'})`);
-                app.bandeja?.globo(T.titulo, T.cerebroNoGuardado);
-                refrescar();
-                return;
-            }
-            log('info', `cerebro: ${valor === 'tati' ? 'TATI' : 'IA de SnetForever'}`);
-            refrescar();
-            if (app.nucleo && estado.publicado)
-                await app.nucleo.publicarEstado(estado.estados || undefined);
-            await comprobarTati();
-        };
-        const hecho = cadenaCerebro.then(trabajo, trabajo);
-        cadenaCerebro = hecho.catch(() => { });
-        return hecho;
-    }
-    // Las acciones para TATI. Las definiciones no usan el núcleo: antes de tenerlo (para el complemento) vale sin él.
-    // guardar_guia reindexa con el índice de la app (app.biblioteca, que puede no haber arrancado aún: entonces null).
-    const crearLasAcciones = (carpetaBase = null) => (deps.crearAcciones || crearAcciones)({
-        nucleo: app.nucleo, estadoJuego: tati.estadoJuego, datos, carpetaBase, fs, juegoAbierto: () => juegoSegunCaptura(),
-        biblioteca: () => app.biblioteca ?? null, ...(deps.obtenerPagina ? { obtener: deps.obtenerPagina } : {}),
-    });
-    // Desde el menú: genera la carpeta del complemento (la de antes va a la cuarentena) y la abre en el Explorador.
-    function prepararComplemento() {
-        if (!tati || parado)
+    async function cambiarIdioma(valor) {
+        if (!IDIOMAS_VALIDOS.includes(valor) || parado)
             return;
-        let carpeta;
         try {
-            carpeta = (deps.generarComplemento || generarComplemento)({
-                datos, lanzador: rutasLanzador({ instalada, instalacion }).vbs, fs,
-                definiciones: () => (tati.acciones || crearLasAcciones()).definiciones(),
-            });
+            await guardarConfigParcial(datos, { idioma: valor === 'auto' ? undefined : valor }, { fs, entorno });
         }
         catch (e) {
-            log('aviso', `complemento para TATI: no se pudo preparar (${e?.code || e?.name || 'Error'})`);
-            app.bandeja?.globo(T.titulo, T.complementoFallo);
+            log('aviso', `no se pudo guardar el idioma (${e?.code || 'ERROR'})`);
+            estado.banner = { tipo: 'error', texto: T.ui.ajustesError };
+            refrescar();
             return;
         }
-        log('info', 'complemento para TATI preparado');
-        app.bandeja?.globo(T.titulo, T.complementoListo);
-        (deps.abrir || abrirRuta)(carpeta);
+        const nuevoIdioma = deps.idioma || idiomaDeLaApp({ env: entorno, config: leerConfigSeguro() });
+        idiomaActual = TEXTOS_APP[nuevoIdioma] ? nuevoIdioma : 'es';
+        T = TEXTOS_APP[idiomaActual];
+        menuAvisos = crearElMenuAvisos();
+        estado.entradas = null;
+        estado.banner = { tipo: 'info', texto: T.ui.idiomaGuardado };
+        app.bandeja?.textos?.(T.menu);
+        refrescar();
     }
-    // Los canales de relevo con un pedido en curso (atenderRelevo aún no ha contestado): sus archivos no se apartan.
-    const relevosEnCurso = new Map(); // canal -> pedidos en curso
-    // Al arrancar y cada 30 minutos (revisión final, M2: un relevo que se cierra con la app abierta): los archivos de canal
-    // de relevos cuyo proceso ya no vive van a la cuarentena de datos (nunca se borran). Un canal con un pedido en curso se
-    // salta: la vuelta de atender aún escribirá su respuesta (ya irá en la siguiente).
-    function apartarRelevosMuertos() {
-        let nombres;
-        try {
-            nombres = fs.readdirSync(tati.carpeta);
-        }
-        catch {
-            return; // aún no hay carpeta del puente
-        }
-        const vivo = deps.pidVivo || pidVivo;
-        const vivos = new Map();
-        const muertos = nombres.filter((n) => {
-            const m = /^relevo-(\d+)\./.exec(n);
-            if (!m || relevosEnCurso.has(`relevo-${m[1]}`))
-                return false;
-            const pid = Number(m[1]);
-            if (!vivos.has(pid)) {
-                let v = true; // lo que no se puede saber cuenta como vivo (se queda)
-                try {
-                    v = vivo(pid) !== false;
-                }
-                catch {
-                    v = true;
-                }
-                vivos.set(pid, v);
-            }
-            return !vivos.get(pid);
-        });
-        if (muertos.length === 0)
+    async function cambiarAutoActualizar(valorDeseado) {
+        if (parado)
             return;
-        let movidos = 0;
         try {
-            const destino = cuarentenaNueva({ ...entorno, SNF_DATOS: datos });
-            for (const n of muertos) {
-                try {
-                    fs.renameSync(join(tati.carpeta, n), join(destino, n));
-                    movidos++;
-                }
-                catch (e) {
-                    log('aviso', `tati: un archivo de relevo no se pudo apartar (${e?.code || 'ERROR'})`);
-                }
-            }
+            await guardarConfigParcial(datos, (actual) => {
+                const prev = actual.actualizaciones && typeof actual.actualizaciones === 'object' && !Array.isArray(actual.actualizaciones)
+                    ? actual.actualizaciones
+                    : {};
+                const autoActual = prev.auto !== false;
+                const destino = typeof valorDeseado === 'boolean' ? valorDeseado : !autoActual;
+                return { ...actual, actualizaciones: { ...prev, auto: destino } };
+            }, { fs, entorno });
         }
         catch (e) {
-            log('aviso', `tati: los relevos cerrados no se pudieron apartar (${e?.code || 'ERROR'})`);
+            log('aviso', `no se pudo guardar actualizaciones.auto (${e?.code || 'ERROR'})`);
+            estado.banner = { tipo: 'error', texto: T.ui.ajustesError };
         }
-        if (movidos > 0)
-            log('info', `tati: ${movidos} archivos de relevos cerrados a la cuarentena`);
+        refrescar();
     }
-    // Un pedido de un relevo: {tipo: 'herramienta', nombre, argumentos} -> {estado: 'hecho', resultado}. Nunca lanza. Sin
-    // núcleo todavía, `app_preparandose` (el relevo no se queda sin acuse con la app abierta); cerrándose, `app_cerrandose`.
-    async function atenderRelevo(canal, pedido) {
+    async function guardarConfigMotoresDesdeUi(payload) {
+        if (!payload || typeof payload !== 'object' || parado)
+            return;
         try {
-            if (!pedido || pedido.tipo !== 'herramienta' || typeof pedido.nombre !== 'string') {
-                return { estado: 'error', tipo: 'fallo' };
-            }
-            if (parado)
-                return { estado: 'hecho', resultado: { error: 'app_cerrandose' } };
-            if (!tati.acciones)
-                return { estado: 'hecho', resultado: { error: 'app_preparandose' } };
-            const a = pedido.argumentos;
-            const argumentos = a && typeof a === 'object' && !Array.isArray(a) ? a : {};
-            relevosEnCurso.set(canal, (relevosEnCurso.get(canal) ?? 0) + 1);
-            try {
-                return { estado: 'hecho', resultado: await tati.acciones.ejecutar(pedido.nombre, argumentos) };
-            }
-            finally {
-                const quedan = relevosEnCurso.get(canal) - 1;
-                if (quedan > 0)
-                    relevosEnCurso.set(canal, quedan);
+            await guardarConfigParcial(datos, (actual) => {
+                const agy = fusionarSeccionConfig(actual.agy, payload.agy, ['ruta', 'modelo']);
+                const t3 = fusionarSeccionConfig(actual.t3, payload.t3, ['ruta', 'baseDir', 'proyecto', 'proveedor', 'modelo']);
+                const claude = fusionarSeccionConfig(actual.claude, payload.claude, ['ruta']);
+                const codex = fusionarSeccionConfig(actual.codex, payload.codex, ['ruta']);
+                const siguiente = { ...actual };
+                if (Object.keys(agy).length > 0)
+                    siguiente.agy = agy;
                 else
-                    relevosEnCurso.delete(canal);
+                    delete siguiente.agy;
+                if (Object.keys(t3).length > 0)
+                    siguiente.t3 = t3;
+                else
+                    delete siguiente.t3;
+                if (Object.keys(claude).length > 0)
+                    siguiente.claude = claude;
+                else
+                    delete siguiente.claude;
+                if (Object.keys(codex).length > 0)
+                    siguiente.codex = codex;
+                else
+                    delete siguiente.codex;
+                return siguiente;
+            }, { fs, entorno });
+            estado.banner = { tipo: 'ok', texto: T.ui.ajustesGuardados };
+        }
+        catch (e) {
+            log('aviso', `no se pudieron guardar los ajustes de motores (${e?.code || 'ERROR'})`);
+            estado.banner = { tipo: 'error', texto: T.ui.ajustesError };
+            refrescar();
+            return;
+        }
+        await comprobarMotores();
+        refrescar({ forzarCampos: true });
+    }
+    async function vincularT3DesdeUi(payload) {
+        if (estado.vinculandoT3 || parado)
+            return;
+        estado.vinculandoT3 = true;
+        estado.banner = { tipo: 'info', texto: T.ui.vinculandoT3Msg };
+        refrescar();
+        let configT3 = {};
+        try {
+            const guardada = await guardarConfigParcial(datos, (actual) => {
+                const t3 = fusionarSeccionConfig(actual.t3, payload, ['ruta', 'baseDir', 'proyecto', 'proveedor', 'modelo']);
+                const siguiente = { ...actual };
+                if (Object.keys(t3).length > 0)
+                    siguiente.t3 = t3;
+                else
+                    delete siguiente.t3;
+                return siguiente;
+            }, { fs, entorno });
+            configT3 = guardada.t3 || {};
+        }
+        catch (e) {
+            estado.vinculandoT3 = false;
+            log('aviso', `t3: no se pudo guardar config.t3 antes de vincular (${e?.code || 'ERROR'})`);
+            estado.banner = { tipo: 'error', texto: T.ui.ajustesError };
+            refrescar();
+            return;
+        }
+        try {
+            const cfg = leerConfigSeguro();
+            const programa = resolverT3({ config: cfg, env: entorno });
+            const vincular = deps.vincularT3 || vincularProyectoT3;
+            const r = await vincular({ programa, configT3, trabajo: trabajoActual(), env: entorno });
+            if (parado)
+                return;
+            if (r?.ok) {
+                estado.banner = { tipo: 'ok', texto: T.ui.t3VinculadoOk(r.proyecto || configT3.proyecto || 'SnetForever') };
+            }
+            else {
+                const detalle = textoDetalleMotor(r?.detalle, idiomaActual);
+                const msg = detalle && detalle !== 'motivo desconocido' && detalle !== 'unknown reason'
+                    ? detalle
+                    : (r?.detalle || r?.tipo || '?');
+                estado.banner = { tipo: 'error', texto: T.ui.t3VinculadoError(msg) };
             }
         }
         catch (e) {
-            log('aviso', `tati: una herramienta falló (${e?.code || e?.name || 'Error'})`);
-            return { estado: 'error', tipo: 'fallo' };
+            estado.banner = { tipo: 'error', texto: T.ui.t3VinculadoError(e?.code || e?.name || 'Error') };
         }
+        finally {
+            estado.vinculandoT3 = false;
+        }
+        await comprobarMotores();
+        refrescar({ forzarCampos: true });
     }
-    // Al arrancar: el canal de los relevos (las acciones llegan después, con el núcleo).
-    function atenderRelevos() {
+    async function probarIaDesdeVentana() {
+        if (estado.probando || parado)
+            return;
+        estado.probando = true;
+        estado.banner = { tipo: 'info', texto: T.ui.probandoMsg };
+        refrescar();
         try {
-            tati.correo = (deps.atender || atender)(tati.carpeta, /^relevo-\d+$/, atenderRelevo, { fs });
+            const cfg = leerConfigSeguro();
+            const r = await probarIA({ config: cfg, comprobar: comprobadores, motor, env: envConRutas(cfg), idioma: idiomaActual });
+            if (parado)
+                return;
+            const nombre = r.motor ? (NOMBRES_MOTOR[r.motor] || r.motor) : '';
+            if (r.estado === 'ok') {
+                const textoCorto = String(r.texto || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+                estado.banner = { tipo: 'ok', texto: T.ui.pruebaOk(nombre || 'IA', r.ms || 0, textoCorto) };
+            }
+            else {
+                const textoErr = String(r.texto || r.estado || '?').replace(/\s+/g, ' ').trim().slice(0, 180);
+                estado.banner = { tipo: 'error', texto: T.ui.pruebaError(nombre, r.ms || 0, textoErr) };
+            }
         }
         catch (e) {
-            log('error', `puente con TATI: el canal de los relevos no arrancó (${e?.code || e?.name || 'Error'})`);
+            estado.banner = { tipo: 'error', texto: T.ui.pruebaError('', 0, e?.code || e?.name || 'Error') };
         }
-    }
-    // Con el núcleo ya creado: las acciones (hasta entonces el canal contesta app_preparandose).
-    function crearAccionesTati(carpetaBase) {
-        try {
-            tati.acciones = crearLasAcciones(carpetaBase);
-        }
-        catch (e) {
-            log('error', `puente con TATI: las acciones no arrancaron (${e?.code || e?.name || 'Error'})`);
+        finally {
+            estado.probando = false;
+            refrescar();
         }
     }
     // ---------- biblioteca de guías (<datos>\guias\) ----------
@@ -1736,15 +1810,6 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         finParar = (async () => {
             for (const t of temporizadores)
                 clearInterval(t);
-            // S8: el canal de los relevos deja de atender (se espera la vuelta en curso, como mucho 2 s)
-            if (tati?.correo) {
-                try {
-                    await Promise.race([tati.correo.parar(), dormirSuelto(2000)]);
-                }
-                catch {
-                    // ya estaba parado
-                }
-            }
             try {
                 app.comercio?.parar();
             }
@@ -1813,16 +1878,11 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         if (!banderas.has('--sin-bandeja')) {
             app.bandeja = (deps.lanzarBandeja || lanzarBandejaReal)({ alMenu, textos: T.menu });
             refrescar();
+            if (banderas.has('--abrir-ajustes'))
+                app.bandeja.abrirVentana?.();
             if (estado.fallida)
                 globoUnaVez('fallida', T.globoFallida(estado.fallida));
             mirarInicio().catch(() => { });
-        }
-        // S8: lo que dejaron los relevos que ya no viven, el canal de los relevos (antes de saber dónde está el juego) y la
-        // primera pregunta a TATI (solo con su cerebro elegido).
-        if (tati) {
-            apartarRelevosMuertos();
-            atenderRelevos();
-            comprobarTati().catch(() => { });
         }
         // Los motores, desde ya (la bandeja los enseña aunque aún no se sepa dónde está el juego). Su resultado es el que se
         // publica en el buzón: no se vuelve a comprobar.
@@ -1940,13 +2000,8 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
         app.nucleo = crearNucleo({
             base, addonsDir, timbres: app.timbres, historial: crearHistorial(datos), datos, reloj: ahora, motor,
             comprobar: comprobadores, raizVolumen: deps.raizVolumen, misionesApi, comercioDatos: comercioParaIA,
-            carpetaBase, herramientas: true, // tarea 14: con Claude, la IA pregunta con el servidor de guías
-            // S8: el puente solo si se activó al arrancar (y mientras la config lo siga diciendo)
-            puente: () => (tati ? puenteDe(leerConfig(entorno)) : { activo: false }),
-            ...(tati ? { estadoJuego: tati.estadoJuego, cerebro: tati.cerebro } : {}),
+            carpetaBase, herramientas: true, // tarea 14: la IA pregunta con el servidor de guías cuando el motor lo admite
         });
-        if (tati)
-            crearAccionesTati(carpetaBase);
         app.nucleo.alCambiar((e) => {
             if (e.seq !== estado.seqVisto) {
                 if (estado.seqVisto !== undefined)
@@ -1975,9 +2030,6 @@ export async function arrancar(argv = process.argv.slice(2), entorno = process.e
     });
     temporizadores.push(setInterval(() => {
         comprobarMotores().catch(() => { });
-        comprobarTati().catch(() => { }); // S8: con el cerebro TATI, también cada 30 minutos
-        if (tati && !parado)
-            apartarRelevosMuertos(); // revisión final (M2): los relevos que se cerraron entretanto
     }, periodos.motores));
     temporizadores.push(setInterval(refrescar, periodos.refresco));
     // Cada 2 s: `datos\salir.peticion` (la deja el instalador, `cerrar-app`) va a la cuarentena de datos y la app se cierra.

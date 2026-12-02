@@ -1,10 +1,6 @@
 // Textos de la app, en español y en inglés. Los de error (P6) van al juego en el idioma del mensaje.
-export const NOMBRES_MOTOR = {
-  agy: 'AGY (Antigravity)',
-  t3: 'T3 Code',
-  claude: 'Claude Code',
-  codex: 'ChatGPT (Codex)',
-};
+import { NOMBRES_MOTOR, ERRORES_AGY, ERRORES_T3, GUIA_IA_MOTORES } from './textos-motores.mjs';
+export { NOMBRES_MOTOR, ERRORES_AGY, ERRORES_T3, GUIA_IA_MOTORES };
 
 export const ERRORES = {
   es: {
@@ -49,40 +45,6 @@ export const ERRORES_CODEX = {
     pago_por_uso: 'Your ChatGPT/Codex uses an OpenAI API key (pay-as-you-go). SnetForever only works with a ChatGPT subscription: sign out with codex logout and sign in again with codex login and your ChatGPT account.',
     limite: 'You have reached the usage limit of your ChatGPT/Codex subscription (a free account reaches it sooner). Try again later.',
     desconocido: 'Could not check the ChatGPT/Codex account (%s). Click "Check AI engines" on the SnetForever icon.',
-  },
-};
-
-export const ERRORES_AGY = {
-  es: {
-    sin_instalar: 'AGY (Antigravity) no está instalado en este PC. Instálalo o indica su ruta en «Configurar motores…» desde el icono de SnetForever.',
-    sin_sesion: 'AGY (Antigravity) no tiene la sesión iniciada. Inicia sesión en Antigravity y pulsa «Comprobar motores de IA» en SnetForever.',
-    limite: 'Has llegado al límite de uso de AGY (Antigravity). Prueba más tarde o cambia de motor en SnetForever.',
-    desconocido: 'No se pudo comprobar AGY (Antigravity) (%s). Pulsa «Comprobar motores de IA» en el icono de SnetForever.',
-  },
-  en: {
-    sin_instalar: 'AGY (Antigravity) is not installed on this PC. Install it or set its path in "Configure engines…" from the SnetForever icon.',
-    sin_sesion: 'AGY (Antigravity) is not signed in. Sign in to Antigravity and click "Check AI engines" in SnetForever.',
-    limite: 'You have reached the usage limit of AGY (Antigravity). Try again later or switch engines in SnetForever.',
-    desconocido: 'Could not check AGY (Antigravity) (%s). Click "Check AI engines" on the SnetForever icon.',
-  },
-};
-
-export const ERRORES_T3 = {
-  es: {
-    sin_instalar: 'T3 Code no está instalado en este PC. Instálalo o indica su ruta en «Configurar motores…» desde el icono de SnetForever.',
-    sin_sesion: 'El servidor local de T3 Code no está abierto. Abre T3 Code y pulsa «Comprobar motores de IA» en SnetForever.',
-    servidor_cerrado: 'El servidor local de T3 Code no está abierto. Abre T3 Code y vuelve a comprobar en SnetForever.',
-    sin_vincular: 'T3 Code no está vinculado todavía con SnetForever. Abre «Configurar motores…» y pulsa «Vincular T3 Code».',
-    limite: 'Has llegado al límite de uso del proveedor configurado en T3 Code. Prueba más tarde.',
-    desconocido: 'No se pudo comprobar T3 Code (%s). Abre «Configurar motores…» en el icono de SnetForever.',
-  },
-  en: {
-    sin_instalar: 'T3 Code is not installed on this PC. Install it or set its path in "Configure engines…" from the SnetForever icon.',
-    sin_sesion: 'The local T3 Code server is not running. Start T3 Code and click "Check AI engines" in SnetForever.',
-    servidor_cerrado: 'The local T3 Code server is not running. Start T3 Code and check again in SnetForever.',
-    sin_vincular: 'T3 Code is not linked with SnetForever yet. Open "Configure engines…" and click "Link T3 Code".',
-    limite: 'You have reached the usage limit of the provider configured in T3 Code. Try again later.',
-    desconocido: 'Could not check T3 Code (%s). Open "Configure engines…" on the SnetForever icon.',
   },
 };
 
