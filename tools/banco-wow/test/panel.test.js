@@ -366,6 +366,12 @@ test('ia.modelo tiene una tercera opción, «El más capaz», que guarda "opus" 
   m.lua('SnetForeverPJ.ia.motor = "codex"');
   m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
   assert.equal(m.lua(`${C}["ia.modelo"].texto:GetText()`), 'Modelo: El más capaz (Codex)');
+  m.lua('SnetForeverPJ.ia.motor = "agy"');
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+  assert.equal(m.lua(`${C}["ia.modelo"].texto:GetText()`), 'Modelo: El más capaz (AGY)');
+  m.lua('SnetForeverPJ.ia.motor = "t3"');
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+  assert.equal(m.lua(`${C}["ia.modelo"].texto:GetText()`), 'Modelo: El más capaz (T3 Code)');
   sinErrores(m);
 });
 
@@ -394,6 +400,16 @@ test('Chat con la IA: selector, casilla, motor, estado, «Abrir el chat» (abre 
   m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
   assert.equal(m.lua(`${M}.ia.motor:GetText()`), 'Motor: ChatGPT (Codex)');
   assert.equal(m.lua(`${C}["ia.modelo"].texto:GetText()`), 'Modelo: Rápido (Codex)');
+  m.lua('SnetForeverPJ.ia.motor = "agy"');
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+  assert.equal(m.lua(`${M}.ia.motor:GetText()`), 'Motor: AGY (Antigravity)');
+  assert.equal(m.lua(`${C}["ia.modelo"].texto:GetText()`), 'Modelo: Rápido (AGY)');
+  assert.ok(m.lua(`${M}.ia.estado:GetText()`).includes('AGY (Antigravity) no tiene la sesión iniciada.'));
+  m.lua('SnetForeverPJ.ia.motor = "t3"');
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+  assert.equal(m.lua(`${M}.ia.motor:GetText()`), 'Motor: T3 Code');
+  assert.equal(m.lua(`${C}["ia.modelo"].texto:GetText()`), 'Modelo: Rápido (T3 Code)');
+  assert.ok(m.lua(`${M}.ia.estado:GetText()`).includes('T3 Code no está vinculado o no tiene la sesión iniciada.'));
   // Sin scroll también con el texto largo del error, en español y en inglés (ronda 1).
   comprobarApartados(m, 'ia con error');
   const en = conInicio({ jugador: { idioma: 'enUS' } });
@@ -403,6 +419,14 @@ test('Chat con la IA: selector, casilla, motor, estado, «Abrir el chat» (abre 
   en.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
   elegir(en, 'ia');
   assert.ok(en.lua(`${M}.ia.estado:GetText()`).includes('Claude Code is not signed in.'));
+  en.lua('SnetForeverPJ.ia.motor = "agy"');
+  en.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+  assert.equal(en.lua(`${M}.ia.motor:GetText()`), 'Engine: AGY (Antigravity)');
+  assert.ok(en.lua(`${M}.ia.estado:GetText()`).includes('AGY (Antigravity) is not signed in.'));
+  en.lua('SnetForeverPJ.ia.motor = "t3"');
+  en.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+  assert.equal(en.lua(`${M}.ia.motor:GetText()`), 'Engine: T3 Code');
+  assert.ok(en.lua(`${M}.ia.estado:GetText()`).includes('T3 Code is not linked or signed in.'));
   comprobarApartados(en, 'ia con error (en)');
   sinErrores(m);
   sinErrores(en);

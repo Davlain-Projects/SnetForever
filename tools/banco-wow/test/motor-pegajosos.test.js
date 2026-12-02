@@ -392,7 +392,7 @@ test('con un paso con vendor activo el marco de eventos tiene MERCHANT_SHOW; tra
   // Sin entrar al mundo: con la guía del arranque cargada, el motor ya escucharía PLAYER_LEVEL_UP antes de cargar esta.
   const m = conGuia([{ elementos: [VENDEDOR] }, { elementos: [MANUAL] }], {}, { entrar: false, sinComercio: true });
   assert.equal(registrados(m, 'MERCHANT_SHOW'), 0);
-  // PLAYER_LEVEL_UP lo escuchan más módulos por el mismo marco de Eventos (el latido de ia/latido.lua, siempre): no basta
+  // PLAYER_LEVEL_UP lo pueden escuchar más módulos por el mismo marco de Eventos: no basta
   // con contar marcos. Se miran los oyentes que el motor pone y quita en Eventos desde aquí.
   m.lua(`rawset(_G, "OYENTES_NIVEL", {})
     local E = SnetForever.Eventos

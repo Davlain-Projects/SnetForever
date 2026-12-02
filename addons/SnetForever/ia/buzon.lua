@@ -17,7 +17,7 @@
 --   · los registros con seq > cursor y pj == Personaje.clave(), en orden de seq: SNF_IA_REGISTRO(registro);
 --   · el cursor pasa al seq más alto del buzón (nunca baja);
 --   · recibidos[pj] del personaje: SNF_IA_RECIBIDO_ID(id);
---   · si traía cabecera (estado), SNF_IA_CABECERA(estado), lo último (puente con TATI: el latido de ia/latido.lua).
+--   · si traía cabecera (estado), SNF_IA_CABECERA(estado), lo último.
 -- Avisos (SNF_IA_AVISO(clave); los textos son L[clave]): RANURAS_FALTAN, RANURAS_DESACTIVADAS, RANURAS_AGOTADAS (este
 -- con un %d que es Buzon.RANURAS).
 -- En el primer SNF_IA_APP(true) de la sesión carga una ranura (motivo «vida»): así llegan el estado de la app y los

@@ -14,8 +14,7 @@ const COMERCIO = join(RAIZ, 'addons', 'SnetForever_Comercio');
 const NUEVOS = [
   'ia\\json.lua', 'ia\\codec.lua', 'ia\\franja.lua', 'ia\\timbres.lua', 'ia\\buzon.lua', 'ia\\contexto.lua',
   // 0.6.1: el diario de objetos va justo después del inventario.
-  // Puente con TATI, tarea A1: el latido, justo después del envío.
-  'ia\\inventario.lua', 'ia\\diario.lua', 'ia\\subasta.lua', 'ia\\envio.lua', 'ia\\latido.lua', 'ia\\ruta.lua', 'ia\\marcas.lua',
+  'ia\\inventario.lua', 'ia\\diario.lua', 'ia\\subasta.lua', 'ia\\envio.lua', 'ia\\ruta.lua', 'ia\\marcas.lua',
   // 0.7.0: el comercio (comercio\\*, ui\\tema.lua, ui\\piezas\\* y ui\\comercio*.lua) se fue al addon SnetForever_Comercio;
   // en el núcleo, tras las marcas va el chat.
   'ui\\chat.lua',
@@ -37,7 +36,7 @@ const NUEVOS_COMERCIO = [
   // Fase 4 de la paridad con TSM: la vista previa de Almacén, ventana aparte.
   'ui\\almacen.lua', 'ui\\vendedor.lua', 'ui\\artesania.lua', 'ui\\correo.lua',
 ];
-const MODULOS = ['JSON', 'Codec', 'Franja', 'Timbres', 'Buzon', 'Contexto', 'Inventario', 'Subasta', 'Envio', 'Latido', 'Ruta', 'Marcas', 'Chat'];
+const MODULOS = ['JSON', 'Codec', 'Franja', 'Timbres', 'Buzon', 'Contexto', 'Inventario', 'Subasta', 'Envio', 'Ruta', 'Marcas', 'Chat'];
 const MODULOS_COMERCIO = ['Comercio', 'Precios', 'EstadoComercio', 'MerchantPrices', 'Arbol', 'Grupos', 'Operaciones', 'TextoGrupos', 'ImportarTSM', 'Reglas', 'Propuesta', 'Escaneo', 'Compra', 'Sniper', 'Busqueda', 'Vender', 'MisSubastas', 'AuctionOrders', 'GroupShopping', 'Contabilidad', 'Tema', 'Piezas', 'Muestrario', 'TablaComercio', 'CantidadComercio', 'UIComercio', 'TooltipComercio', 'Principal', 'PrincipalDashboard', 'PrincipalContabilidad', 'PrincipalGrupos', 'PrincipalOperaciones', 'SubastaVentana', 'SubastaNavegar', 'EditorOperacion'];
 const TIMBRES = ['timbre_a', 'timbre_b', 'recibido_par', 'recibido_impar', 'vivo_a', 'vivo_b', 'presente'];
 

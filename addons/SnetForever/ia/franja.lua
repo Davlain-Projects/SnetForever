@@ -3,13 +3,12 @@
 --
 -- REGLA DE INTERFAZ (16-nov, regla de interfaz: la franja suelta en la pantalla, cambiando de colores, molesta):
 -- la franja SOLO se enseña anclada al hueco del chat de la IA. Sin ancla no se ve nunca: un mensaje espera escondido a
--- que se vuelva a anclar (al abrir el chat sigue donde iba) y la franja de un latido (opciones.sinAviso) se tira. Y
+-- que se vuelva a anclar (al abrir el chat sigue donde iba) y una franja marcada con opciones.sinAviso se descarta. Y
 -- cambia como mucho dos veces por segundo (PERIODO = 0,5 s; la app la lee cada 100 ms): con una sola parte no cambia.
 --
 -- Franja.mostrar(partes, base, opciones?)   enseña las cargas P1 (texto, bytes) una tras otra, PERIODO segundos cada una,
 --                                en bucle. El número de trama de la parte k es (base + k - 1) % 65536. Sustituye lo que
---                                hubiera. opciones.sinAviso = true (el latido de ia/latido.lua): sin el aviso «Enviando a
---                                SnetForever…» mientras dure esa franja.
+--                                hubiera. opciones.sinAviso = true: se descarta al desanclar y no lleva aviso.
 -- Franja.ocultar()               la quita (la tarea 8 la oculta al llegar el «recibido»).
 -- Franja.visible() -> boolean    ¿se está enseñando?
 -- Franja.vueltas() -> number     vueltas completas por todas las partes desde el último mostrar().
@@ -233,7 +232,7 @@ end
 function Franja.anclar(otroMarco, punto, x, y)
   if otroMarco == nil then
     ancla = nil
-    -- La franja de un latido no espera: se tira (al abrir el chat el latido se pide de nuevo, con su minuto).
+    -- Una franja marcada con sinAviso no espera al volver a anclar: se descarta.
     if cargas and sinAviso then
       Franja.ocultar()
       return
