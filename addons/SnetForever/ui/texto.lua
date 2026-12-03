@@ -212,6 +212,7 @@ function Texto.colorear(s)
     local color = COLORES[tipo]
     return color and ("|c" .. color) or ""
   end)
+  s = string.gsub(s, "|cRXP_[%w]+_", "")
   s = string.gsub(s, "\\n", "\n")
   -- Un «|» suelto que no abre un código válido del juego (algunos textos de RestedXP traen «!|==|r») se escapa como
   -- «||» para que se vea tal cual y no rompa la línea. Los «||» ya escapados se respetan.
@@ -270,6 +271,7 @@ function Texto.limpiar(s, el)
       return nombre
     end)
   end
+  s = string.gsub(s, "[Rr][Ee][Ss][Tt][Ee][Dd][Xx][Pp]", "SnetForever")
   return s
 end
 

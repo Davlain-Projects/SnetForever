@@ -693,3 +693,27 @@ test('T2 ronda 1: con la casilla de la entrega marcada a mano, el texto no dice 
   assert.match(deElemento(m, el, '{}'), /^Completa/, 'sin la marca, otra vez');
   sinErrores(m);
 });
+
+test('limpiar y textos: reemplaza RestedXP por SnetForever en pasos y no queda RestedXP/RXP en textos ES/EN', () => {
+  const m = nuevaMaquina(ES);
+  const paso = texto(m, 'colorear', aLua(texto(m, 'limpiar', aLua('|cRXP_WARN_Thank you for using RestedXP!|r'))));
+  assert.equal(paso, '|cFFFCDC00Thank you for using SnetForever!|r');
+  for (const idioma of ['es', 'en']) {
+    const malas = m.lua(`(function()
+      local out = {}
+      local t = SnetForever.L.tablas and SnetForever.L.tablas[${aLua(idioma)}]
+      if type(t) ~= "table" then return out end
+      for k, v in pairs(t) do
+        if type(v) == "string" then
+          local lo = string.lower(v)
+          if string.find(lo, "restedxp", 1, true) or string.find(" " .. lo .. " ", "[^%w_]rxp[^%w_]") then
+            out[#out + 1] = k .. "=" .. v
+          end
+        end
+      end
+      return out
+    end)()`);
+    assert.deepEqual(malas, [], `Textos ${idioma} con marca externa: ${JSON.stringify(malas)}`);
+  }
+  sinErrores(m);
+});

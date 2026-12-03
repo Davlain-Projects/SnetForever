@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: SnetForever - Rutas
-## Notes: Guías de subida de nivel del Forever (datos de RestedXP, CC BY-NC-SA 4.0)
+## Notes: Guías de subida de nivel 1-60 para SnetForever (CC BY-NC-SA 4.0, ver CREDITOS.md)
 ## Version: 2026.11.13.1
 ## Author: SnetForever
 ## X-License: CC-BY-NC-SA-4.0

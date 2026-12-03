@@ -341,7 +341,11 @@ end
 -- Lo que enseña «Pasos saltados» de una guía: su título o, si ya no está, su clave.
 local function tituloDeGuia(clave)
   local titulo = datosListos() and Guias.titulo(clave) or nil
-  return titulo or tostring(clave)
+  if titulo then
+    return titulo
+  end
+  local textoClave = string.gsub(tostring(clave), "^RXP\\", "")
+  return Guias.limpiarMarcaExterna and Guias.limpiarMarcaExterna(textoClave) or textoClave
 end
 
 local function claveActual()

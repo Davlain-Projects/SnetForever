@@ -126,11 +126,23 @@ const ID_PUNTO = /^P[1-9][0-9]*$/;
 const URL_WEB = /^https?:\/\/[^\s\x00-\x1f\x7f]+$/;
 const entre = (v, a, b) => typeof v === 'number' && Number.isFinite(v) && v >= a && v <= b;
 
+// Quita marcas externas visibles en títulos de rutas o guías (p. ej. "(RXP 35-37)" -> "(35-37)").
+function limpiarMarcaGuia(texto: string): string {
+  return String(texto ?? '')
+    .replace(/\(\s*(?:RestedXP|RXP)\s+([^)]+)\)/gi, '($1)')
+    .replace(/\s*[\(\[]\s*(?:RestedXP|RXP)\s*[\)\]]/gi, '')
+    .replace(/\b(?:RestedXP|RXP)\s+Forever\b/gi, 'SnetForever')
+    .replace(/\b(?:RestedXP|RXP)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s·\-:]+|[\s·\-:]+$/g, '')
+    .trim();
+}
+
 // Un título de 1 a 60 caracteres (sin controles ni espacios alrededor) o null. Sin escapar: el largo se mide antes de
 // duplicar `|` (eso lo hace escaparTitulo al final).
 function tituloGuia(v) {
   if (typeof v !== 'string') return null;
-  const limpio = v.replace(/[\x00-\x1f\x7f]/g, '').trim();
+  const limpio = limpiarMarcaGuia(v.replace(/[\x00-\x1f\x7f]/g, '').trim());
   const largo = Array.from(limpio).length;
   return largo >= 1 && largo <= MAX_TITULO_GUIA ? limpio : null;
 }
@@ -717,7 +729,7 @@ export function procesarRespuesta(texto, turno, idioma) {
       puntos.push({ mapa, x: Math.round(w.x * 100) / 100, y: Math.round(w.y * 100) / 100, etiqueta, tipo: 'lugar', seguir: false, web: true });
     }
     if (puntos.length > 0) {
-      const dado = typeof ruta?.titulo === 'string' ? sanear(ruta.titulo, MAX_TITULO) : '';
+      const dado = typeof ruta?.titulo === 'string' ? sanear(limpiarMarcaGuia(ruta.titulo), MAX_TITULO) : '';
       const titulo = dado !== '' ? dado : notas.titulo;
       // Lote E1c: «ruta» si hay paradas que seguir (el bloque trae `ruta`); «pines» si solo señala sitios. El addon solo
       // abre la guía de la ruta (lote F; la flecha la sigue) con una ruta.
