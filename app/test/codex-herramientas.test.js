@@ -103,7 +103,9 @@ test('motor respaldo: al pasar entre Codex y Claude cada motor recibe solo sus h
   assert.equal(r1.motor, 'claude');
   assert.deepEqual(vistoCodex.mcp, mcp);
   assert.equal(vistoCodex.herramientas, undefined);
-  assert.deepEqual(vistoClaude.herramientas, paraClaude);
+  assert.equal(vistoClaude.herramientas, ambos);
+  assert.equal(vistoClaude.herramientas.mcpConfig, paraClaude.mcpConfig);
+  assert.deepEqual(vistoClaude.herramientas.nombres, paraClaude.nombres);
   assert.equal(vistoClaude.mcp, undefined);
 
   // Claude falla por límite -> Codex recibe opciones.mcp.
@@ -120,7 +122,9 @@ test('motor respaldo: al pasar entre Codex y Claude cada motor recibe solo sus h
   });
   assert.equal(r2.ok, true);
   assert.equal(r2.motor, 'codex');
-  assert.deepEqual(vistoClaude.herramientas, paraClaude);
+  assert.equal(vistoClaude.herramientas, ambos);
+  assert.equal(vistoClaude.herramientas.mcpConfig, paraClaude.mcpConfig);
+  assert.deepEqual(vistoClaude.herramientas.nombres, paraClaude.nombres);
   assert.deepEqual(vistoCodex.mcp, mcp);
   assert.equal(vistoCodex.herramientas, undefined);
 

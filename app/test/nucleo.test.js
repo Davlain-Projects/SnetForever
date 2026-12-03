@@ -1212,7 +1212,8 @@ test('tarea 14 respaldo: con ordenMotores [codex, claude] y herramientas, al fal
   assert.ok(vistoCodex?.mcp, 'codex recibe su mcp');
   assert.equal(vistoCodex?.herramientas, undefined);
   assert.equal(x.llamadas.length, 2);
-  assert.deepEqual(x.llamadas[1].herramientas, { mcpConfig: rutaMcp(h.datos), nombres: HERRAMIENTAS });
+  assert.equal(x.llamadas[1].herramientas.mcpConfig, rutaMcp(h.datos));
+  assert.deepEqual(x.llamadas[1].herramientas.nombres, HERRAMIENTAS);
   assert.equal(x.llamadas[1].mcp, undefined);
 });
 

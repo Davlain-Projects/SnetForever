@@ -237,7 +237,7 @@ export async function preguntar({
         opciones.configClaude = config?.claude;
         const hClaude = herramientas?.claude
           ?? (typeof herramientas?.mcpConfig === 'string'
-            ? { mcpConfig: herramientas.mcpConfig, ...(herramientas.nombres !== undefined ? { nombres: herramientas.nombres } : {}) }
+            ? herramientas
             : (herramientas && !('mcp' in herramientas) && !('codex' in herramientas) ? herramientas : null));
         if (hClaude) opciones.herramientas = hClaude;
       }
