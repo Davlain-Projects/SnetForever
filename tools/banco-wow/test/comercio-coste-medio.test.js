@@ -5,7 +5,7 @@
 //   · nunca empareja por nombre, ni suma otro reino, ni una compra marcada como variante; dos recibos iguales son dos compras;
 //   · sin unidades, con bancos o buzones sin ver, sin compras o con compras que no cubren lo que tienes, no hay valor y dice
 //     por qué; una variante, una mascota o un objeto que no se apila tampoco;
-//   · smartavgbuy, snfmercado y las traducciones de TSM no cambian, y una fuente propia ya guardada con ese nombre sigue;
+//   · SmartAvgBuy traduce a snfcostemedio() (y SmartAvgBuy(item:N) a snfcostemedio(item:N)), y una fuente propia ya guardada con ese nombre sin paréntesis sigue;
 //   · el resultado se guarda y solo se rehace si cambia la contabilidad o lo que tienes, y es el mismo con otro orden;
 //   · el recibo apunta si el objeto comprado lleva variante, sin tocar lo que ya había;
 //   · el tooltip, con la línea encendida, lo enseña con su cobertura o con la razón.
@@ -137,11 +137,13 @@ test('variantes, mascotas y objetos que no se apilan no tienen coste', () => {
   sinErrores(m);
 });
 
-test('smartavgbuy, snfmercado y las traducciones no cambian; una fuente propia con ese nombre se conserva', () => {
+test('SmartAvgBuy traduce a snfcostemedio(); una fuente propia llamada snfcostemedio sin paréntesis se conserva', () => {
   const m = maquina();
-  const t = m.lua('local t, n, d = SnetForever.Formulas.traducir("SmartAvgBuy + DBMarket") return {t = t, n = n, d = d}');
-  assert.deepEqual(t, { t: 'SmartAvgBuy + snfmercado', n: 1, d: ['SmartAvgBuy'] }, 'SmartAvgBuy no pasa solo al coste nuevo');
-  assert.match(valor(m, 'smartavgbuy', HILO).e ?? '', /smartavgbuy/i, 'sigue sin fuente');
+  const t = m.lua('local t, n, d = SnetForever.Formulas.traducir("first(1.20 * SmartAvgBuy, DBMarket)") return {t = t, n = n, d = d}');
+  assert.deepEqual(t, { t: 'first(1.20 * snfcostemedio(), snfmercado)', n: 2, d: [] });
+  const tRef = m.lua(`local t, n, d = SnetForever.Formulas.traducir("SmartAvgBuy(item:${HILO})") return {t = t, n = n, d = d}`);
+  assert.deepEqual(tRef, { t: `snfcostemedio(item:${HILO})`, n: 1, d: [] });
+  assert.equal(valor(m, tRef.t, `i:${HILO}::1:3`).v, 1950 / 12);
   m.lua('SnetForeverCuenta.comercio.v2.fuentes.snfcostemedio = "2s"');
   assert.equal(valor(m, 'snfcostemedio', HILO).v, 200);
   assert.equal(valor(m, 'snfcostemedio()', HILO).v, 1950 / 12);

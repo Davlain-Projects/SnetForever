@@ -13,7 +13,7 @@ import { aLua } from '../src/lua-js.js';
 
 const RUTA = 'RXP\\Ruta de prueba\\22-24 Camino';
 const DESTINO = 'RXP\\Ruta de prueba\\24-26 Cima';
-const GRUPO = 'Mis guías RXP · Ruta de prueba';
+const GRUPO = 'Mis guías · Ruta de prueba';
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 const JUGADOR = { jugador: { nivel: 22, faccion: 'Horde', clase: 'WARRIOR', raza: 'Orc' } };
 
@@ -103,10 +103,10 @@ test('desde el juego: se pegan las partes, se comprueba todo, se confirma y la r
   const p = paquete(t, biblioteca(t));
   const m = withGuideDetails(JUGADOR);
   const deMenu = m.lua('(function() SnetForever.Ventana.crear(); SnetForever.Ventana.abrirMenu() local s = {} for _, f in ipairs(SnetForeverMenuGuias.filas or SnetForever.Ventana.marcos.menu.filas) do if f:IsShown() then s[#s + 1] = f.texto:GetText() end end return s end)()');
-  assert.ok(deMenu.includes('Mis guías: importar de RestedXP…'));
+  assert.ok(deMenu.includes('Mis guías: importar paquete…'));
   m.lua(`(function()
     for _, f in ipairs(SnetForever.Ventana.marcos.menu.filas) do
-      if f:IsShown() and f.texto:GetText() == "Mis guías: importar de RestedXP…" then f.accion("LeftButton") end
+      if f:IsShown() and f.texto:GetText() == "Mis guías: importar paquete…" then f.accion("LeftButton") end
     end
   end)()`);
   assert.equal(m.lua('SnetForeverImportarRXP:IsShown()'), true, 'la entrada de «Mis guías» abre la ventana');
@@ -180,7 +180,7 @@ test('un paquete importado sustituye al del addon con las mismas claves y conser
   const id = m.lua('SnetForever.Motor.paso(SnetForever.Motor.estado().actual).datos.id');
   pegarTodo(m, p.partes);
   assert.equal(estado(m).resumen.delAddon, 2);
-  assert.match(textoEstado(m), /Sustituye 2 guías de SnetForever_RutasRXP/);
+  assert.match(textoEstado(m), /Sustituye 2 guías del paquete instalado/);
   m.lua('SnetForever.ImportarRXPVentana.importar()');
   assert.equal(m.lua('SnetForever.Motor.estado().clave'), RUTA);
   assert.equal(m.lua('SnetForever.Motor.paso(SnetForever.Motor.estado().actual).datos.id'), id);
@@ -256,5 +256,31 @@ test('en combate la comprobación espera y sigue al salir', (t) => {
   esperarComprobacion(m);
   assert.equal(estado(m).fase, 'listo');
   assert.deepEqual(m.bloqueos(), []);
+  sinErrores(m);
+});
+
+test('retrocompatibilidad: un paquete guardado legado con grupo «Mis guías RXP · …» se carga y se muestra sin RXP', (t) => {
+  const p = paquete(t, biblioteca(t));
+  const entero = p.partes.map((parte) => parte.split(':').slice(6).join(':')).join('');
+  const legado = entero.replaceAll('Mis gu\\195\\173as \\194\\183 ', 'Mis gu\\195\\173as RXP \\194\\183 ');
+  assert.ok(legado.includes('Mis gu\\195\\173as RXP \\194\\183 '));
+  const m = withGuideDetails({
+    ...JUGADOR,
+    guardado: {
+      SnetForeverPJ: {
+        rxp: {
+          v: 1,
+          orden: ['legado01'],
+          paquetes: {
+            legado01: { texto: legado, version: '2026.01.01.1', cuando: 1700000000, guias: 2, pasos: p.pasos },
+          },
+        },
+      },
+    },
+  });
+  assert.ok(m.lua(`SnetForever.Datos.guia(${aLua(RUTA)}) ~= nil`), 'el paquete legado sigue cargando');
+  const titulo = m.lua('SnetForever.Guias.tituloGrupo("Mis guías RXP · Ruta de prueba")');
+  assert.equal(titulo, 'Mis guías · Ruta de prueba');
+  assert.ok(!titulo.includes('RXP'));
   sinErrores(m);
 });

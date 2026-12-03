@@ -51,6 +51,7 @@ function Orders.deBolsas()
               local name, route, others = SNF.Vender.operacion(data.id)
               row = {
                 id = id, item = data.id, key = key, name = info.nombre or ("#" .. data.id),
+                calidad = info.ca, icono = API.iconoObjeto(data.id), enlace = data.enlace,
                 route = name and route or (SNF.Arbol.objeto("i:" .. data.id) or ""), operation = name,
                 others = others, commodity = commodity == 2, count = 0, location = loc,
               }
@@ -201,6 +202,44 @@ local function availableInBags(key, observed)
   return observed
 end
 
+local function escalonesMercado(rows)
+  local byPrice, prices = {}, {}
+  for _, s in ipairs(rows or {}) do
+    local p = s.precioUnidad
+    if type(p) == "number" and p > 0 then
+      local qty = s.iguales or s.cantidad or 1
+      local own = s.propias and ((s.iguales and s.propias > 0) and qty or s.propias)
+        or (s.mia and qty or 0)
+      local tier = byPrice[p]
+      if not tier then
+        tier = {precioUnidad = p, cantidad = 0, mia = false, propias = 0}
+        byPrice[p] = tier
+        prices[#prices + 1] = p
+      end
+      tier.cantidad = tier.cantidad + qty
+      tier.propias = tier.propias + own
+      if s.mia == true or own > 0 then
+        tier.mia = true
+      end
+    end
+  end
+  table.sort(prices)
+  local out, limit = {}, math.min(#prices, 60)
+  for i = 1, limit do
+    out[i] = byPrice[prices[i]]
+  end
+  return out
+end
+
+local function jobMeta(job)
+  local calidad = job.calidad
+  if calidad == nil then
+    local info = API.infoObjeto(job.enlace or job.item)
+    calidad = info and info.ca or nil
+  end
+  return calidad, job.icono or API.iconoObjeto(job.item), job.enlace, job.route
+end
+
 local function jobFor(mode, row)
   if mode == "post" and row.operation then
     row.count = availableInBags(row.id, row.count)
@@ -211,6 +250,7 @@ local function jobFor(mode, row)
     local operations = SNF.Vender.applicableOperations(row.item)
     if #operations > 0 then
       return {id = row.auctionID, key = row.itemKey, item = row.item, name = row.nombre,
+        calidad = row.calidad, icono = API.iconoObjeto(row.item), enlace = row.itemLink, route = row.ruta,
         operations = operations, auction = row}
     end
   end
@@ -227,16 +267,21 @@ local function preparePostRows(task, job, market)
   local planned = task.plannedByItem[job.item] or 0
   local owned = SNF.MisSubastas.publicadas(job.item)
   local plans, units = SNF.Vender.postPlans(job.item, job.operations, market, job.count, owned + planned, job.commodity)
+  local tiers = escalonesMercado(market)
+  local calidad, icono, enlace, route = jobMeta(job)
   for index, plan in ipairs(plans) do
     appendPlan(task, {id = job.id .. ":" .. index, bagID = job.id, item = job.item, name = job.name,
+      calidad = calidad, icono = icono, enlace = enlace, route = route, market = tiers,
       draft = plan.draft, remaining = plan.draft.unidades, operation = plan.operation, operations = job.operations,
       inventory = job.count})
   end
   task.plannedByItem[job.item] = planned + units
 end
 
-local function scanStep(task)
-  if queue ~= task or not SNF.Comercio.ventanaVisible() then return end
+local function scanStep(task, gen)
+  if queue ~= task or task.paused or (gen ~= nil and gen ~= task.scanGen) or not SNF.Comercio.ventanaVisible() then
+    return
+  end
   if SNF.MisSubastas.estado() == "fallo" or GetTime() >= task.deadline then
     task.phase, task.issue = "ready", "scan_timeout"
     SNF.Busqueda.cancelSale()
@@ -274,27 +319,34 @@ local function scanStep(task)
             preparePostRows(task, job, rows)
           else
             local plan, snapshots = SNF.Vender.cancelPlan(job.auction, job.operations, rows)
+            local calidad, icono, enlace, route = jobMeta(job)
             appendPlan(task, {id = job.id, auctionID = job.auction.auctionID, item = job.item, name = job.name,
+              calidad = calidad, icono = icono, enlace = enlace, route = route, market = escalonesMercado(rows),
               operation = plan.operation, operations = job.operations, draft = plan.draft, auction = job.auction,
               ruleSnapshots = snapshots})
           end
         else
-          task.rows[#task.rows + 1] = {id = job.id, item = job.item, name = job.name, blocked = true, issue = "incomplete"}
+          local calidad, icono, enlace, route = jobMeta(job)
+          task.rows[#task.rows + 1] = {id = job.id, item = job.item, name = job.name,
+            calidad = calidad, icono = icono, enlace = enlace, route = route,
+            blocked = true, issue = "incomplete"}
         end
         notify()
       end
     end
   end
+  local expectedGen = task.scanGen
   C_Timer.After(0.25, function()
-    SNF.Comercio.ejecutar("auction scan", scanStep, task)
+    SNF.Comercio.ejecutar("auction scan", scanStep, task, expectedGen)
   end)
 end
 
 function Orders.escanear(mode, selected)
   if action or not SNF.Comercio.ventanaVisible() or not SNF.MisSubastas.pedir() then return false end
   SNF.Busqueda.cancelSale()
-  local task = {mode = mode, deadline = GetTime() + SCAN_TIMEOUT, phase = "scan", rows = {}, jobs = {}, index = 1,
-    scanned = 0, plannedByItem = {}, postedByKey = {}, ownedFloor = {}, recheckItems = {}}
+  local task = {mode = mode, deadline = GetTime() + SCAN_TIMEOUT, phase = "scan", paused = false, scanGen = 1,
+    rows = {}, jobs = {}, index = 1, scanned = 0, plannedByItem = {}, postedByKey = {}, ownedFloor = {},
+    recheckItems = {}}
   if mode == "post" then
     for _, row in ipairs(Orders.deBolsas()) do
       local job = selected(row) and jobFor("post", row)
@@ -305,7 +357,7 @@ function Orders.escanear(mode, selected)
   end
   queue = task
   syncPostWatch()
-  scanStep(task)
+  scanStep(task, task.scanGen)
   notify()
   return true
 end
@@ -322,7 +374,8 @@ function Orders.elegir(id)
   for _, row in ipairs(SNF.MisSubastas.lista()) do
     if row.auctionID == id and not row.vendida and not row.ida then
       queue = {mode = "cancel", phase = "ready", index = 1, rows = {
-        {id = id, auctionID = id, item = row.item, name = row.nombre},
+        {id = id, auctionID = id, item = row.item, name = row.nombre,
+          calidad = row.calidad, icono = API.iconoObjeto(row.item), enlace = row.itemLink, route = row.ruta},
       }}
       syncPostWatch()
       notify()
@@ -330,6 +383,39 @@ function Orders.elegir(id)
     end
   end
   return false
+end
+
+function Orders.seleccionar(id)
+  if action or not queue or queue.phase ~= "ready" or id == nil then return false end
+  for index, row in ipairs(queue.rows) do
+    if row.id == id then
+      if row.result == "posted" or row.result == "cancelled" then
+        return false
+      end
+      queue.index = index
+      notify()
+      return true
+    end
+  end
+  return false
+end
+
+function Orders.pausar(si)
+  if not queue or queue.phase ~= "scan" then return false end
+  local nextPaused = si == nil and (not queue.paused) or (si == true)
+  if queue.paused == nextPaused then return true end
+  queue.paused = nextPaused
+  queue.scanGen = (queue.scanGen or 0) + 1
+  if not nextPaused then
+    queue.deadline = GetTime() + SCAN_TIMEOUT
+    scanStep(queue, queue.scanGen)
+  end
+  notify()
+  return true
+end
+
+function Orders.pausado()
+  return queue ~= nil and queue.paused == true
 end
 
 function Orders.estado()

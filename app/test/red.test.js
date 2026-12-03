@@ -174,7 +174,7 @@ async function fallaCon(promesa, code) {
 }
 
 test('origen (R6): repositorio por defecto, hosts y URL de las versiones', () => {
-  assert.equal(REPO_POR_DEFECTO, 'alvarezalain262-create/SnetForever');
+  assert.equal(REPO_POR_DEFECTO, 'Davlain-Projects/SnetForever');
   assert.deepEqual(HOSTS, ['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
   assert.equal(repoDe({ actualizaciones: { repo: 'a/b c' } }), REPO_POR_DEFECTO);
   assert.equal(repoDe({ actualizaciones: { repo: 'Otro-Usuario/mi.repo_2-x' } }), 'Otro-Usuario/mi.repo_2-x');
@@ -187,21 +187,21 @@ test('origen (R6): repositorio por defecto, hosts y URL de las versiones', () =>
   }
 
   const o = crearOrigen({});
-  assert.equal(o.manifiesto, 'https://github.com/alvarezalain262-create/SnetForever/releases/latest/download/snetforever-manifiesto.json');
-  assert.equal(o.firma, 'https://github.com/alvarezalain262-create/SnetForever/releases/latest/download/snetforever-manifiesto.json.sig');
+  assert.equal(o.manifiesto, 'https://github.com/Davlain-Projects/SnetForever/releases/latest/download/snetforever-manifiesto.json');
+  assert.equal(o.firma, 'https://github.com/Davlain-Projects/SnetForever/releases/latest/download/snetforever-manifiesto.json.sig');
   assert.equal(o.paquete('v0.5.0-2026.11.10.1', 'SnetForever-addon-0.5.0.snfpaq'),
-    'https://github.com/alvarezalain262-create/SnetForever/releases/download/v0.5.0-2026.11.10.1/SnetForever-addon-0.5.0.snfpaq');
+    'https://github.com/Davlain-Projects/SnetForever/releases/download/v0.5.0-2026.11.10.1/SnetForever-addon-0.5.0.snfpaq');
   const otro = crearOrigen({ actualizaciones: { repo: 'yo/prueba' } });
   assert.equal(otro.manifiesto, 'https://github.com/yo/prueba/releases/latest/download/snetforever-manifiesto.json');
 });
 
 test('origen: la publicación y el archivo van siempre como un único segmento', () => {
   const o = crearOrigen({});
-  const prefijo = 'https://github.com/alvarezalain262-create/SnetForever/releases/download/';
+  const prefijo = 'https://github.com/Davlain-Projects/SnetForever/releases/download/';
   assert.equal(o.paquete('v1/../../x', 'a b?#.snfpaq'), `${prefijo}v1%2F..%2F..%2Fx/a%20b%3F%23.snfpaq`);
-  assert.equal(new URL(o.paquete('v1/../../x', 'a')).pathname, '/alvarezalain262-create/SnetForever/releases/download/v1%2F..%2F..%2Fx/a');
+  assert.equal(new URL(o.paquete('v1/../../x', 'a')).pathname, '/Davlain-Projects/SnetForever/releases/download/v1%2F..%2F..%2Fx/a');
   // un «%2e%2e» escrito tal cual se codifica (%252e%252e) y ya no es «..» para la URL
-  assert.equal(new URL(o.paquete('%2e%2e', 'a')).pathname, '/alvarezalain262-create/SnetForever/releases/download/%252e%252e/a');
+  assert.equal(new URL(o.paquete('%2e%2e', 'a')).pathname, '/Davlain-Projects/SnetForever/releases/download/%252e%252e/a');
   // «.», «..», vacío o algo que no es texto: encodeURIComponent los deja igual y la URL los resolvería; nunca se monta
   for (const [p, a] of [['..', 'a'], ['.', 'a'], ['', 'a'], ['v1', '..'], ['v1', '.'], ['v1', ''], [null, 'a'], ['v1', 3]]) {
     assert.throws(() => o.paquete(p, a), TypeError, `${p} ${a}`);

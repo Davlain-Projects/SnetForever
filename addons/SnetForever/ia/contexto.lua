@@ -259,7 +259,7 @@ end
 -- 13-nov (el autor: «si le pregunto si los puntos de talento que tengo dados están bien, ¿me sabe responder?»): los
 -- talentos del personaje. Por árbol: nombre (el del cliente), puntos gastados y los talentos con algún punto {n = nombre,
 -- f = fila, c = columna, r = rango, m = rango máximo}; y los puntos sin gastar.
--- 17-nov (TATI decía «no puedo ver tus talentos»): el cliente Forever (motor moderno, tipo de juego «camelot») no tiene
+-- 17-nov (la IA decía «no puedo ver tus talentos»): el cliente Forever (motor moderno, tipo de juego «camelot») no tiene
 -- GetNumTalentTabs: sus talentos van en el sistema de rasgos (wow-ui-source, rama forever,
 -- Blizzard_PlayerSpells/Camelot/ClassTalents/Blizzard_ClassTalentsFrame.lua). Primero se leen de ahí (talentosRasgos) y,
 -- si no se puede, con la API de Classic (talentosClassic, las dos formas de GetTalentTabInfo). Sin ninguna, nil, y

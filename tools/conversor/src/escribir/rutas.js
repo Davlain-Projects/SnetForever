@@ -167,9 +167,9 @@ export function escribirRutas(guias, dirSalida, {
   const cabeceraRxp = leerCabeceraRxp(dirRxp);
   const toc = [
     '## Interface: 16001',
-    personal ? '## Title: SnetForever - Mis guías RXP' : '## Title: SnetForever - Rutas',
-    personal ? '## Notes: Guías locales de RestedXP para Forever' :
-      '## Notes: Guías de subida de nivel del Forever (datos de RestedXP, CC BY-NC-SA 4.0)',
+    personal ? '## Title: SnetForever - Paquete de guías' : '## Title: SnetForever - Rutas',
+    personal ? '## Notes: Paquete local de guías adicionales para SnetForever' :
+      '## Notes: Guías de subida de nivel 1-60 para SnetForever (CC BY-NC-SA 4.0, ver CREDITOS.md)',
     `## Version: ${version}`,
     '## Author: SnetForever',
     '## X-License: CC-BY-NC-SA-4.0',

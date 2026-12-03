@@ -13,6 +13,7 @@
     "test:app": "node scripts/check.mjs app",
     "test:packaging": "node scripts/check.mjs packaging",
     "test:converters": "node scripts/check.mjs converters",
+    "importar:guias": "node tools/conversor/src/importar-rxp.js",
     "importar:rxp": "node tools/conversor/src/importar-rxp.js",
     "build:preview": "node scripts/build-preview.mjs",
     "build:app": "tsc -p app/typescript/tsconfig.strict.json && tsc -p app/typescript/tsconfig.json"

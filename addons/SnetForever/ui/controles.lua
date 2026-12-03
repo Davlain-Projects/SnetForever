@@ -9,9 +9,11 @@
 --                                                   ButtonHilight-Square en ADD y ayuda con GameTooltip (texto o función).
 -- UI.casilla(padre, texto, get, set)                casilla; set(nuevoValor).
 -- UI.deslizador(padre, texto, min, max, paso, get, set)  Slider horizontal con el valor en la etiqueta.
--- UI.selector(padre, texto, opciones, get, set)     botón que despliega una lista propia; opciones = {{valor, texto}}.
---                                                   La lista (selector.lista) cuelga de UIParent, en la capa FULLSCREEN_DIALOG;
---                                                   pulsar fuera la cierra (selector.fondo) y se esconde con el selector.
+-- UI.selector(padre, texto, opciones, get, set, forge?, ancho?)
+--                                                   botón que despliega una lista propia; opciones = {{valor, texto}} o
+--                                                   función que devuelve esa tabla. La lista (selector.lista) cuelga de
+--                                                   UIParent, en la capa FULLSCREEN_DIALOG; pulsar fuera la cierra
+--                                                   (selector.fondo) y se esconde con el selector.
 local _, SNF = ...
 local UI = {}
 SNF.UI = UI
@@ -21,6 +23,7 @@ local Texto = SNF.Texto
 local TAMANOS = Estilo.TAMANOS
 
 local ALTO_FILA = 20
+local MAX_FILAS_LISTA = 12
 local COLOR_PULGAR = {0.7, 0.7, 0.7, 1}
 
 local function resolver(texto)
@@ -211,9 +214,9 @@ function UI.deslizador(padre, texto, min, max, paso, get, set, forge)
   return d
 end
 
-function UI.selector(padre, texto, opciones, get, set, forge)
+function UI.selector(padre, texto, opciones, get, set, forge, ancho)
   local selector = CreateFrame("Button", nil, padre)
-  local width = 180
+  local width = ancho or 180
   selector:SetSize(width, ALTO_FILA + 2)
   selector:EnableMouse(true)
   Estilo.fondo(selector)
@@ -234,17 +237,44 @@ function UI.selector(padre, texto, opciones, get, set, forge)
     selector.texto:SetPoint("LEFT", selector, "LEFT", 6, 0)
   end
 
+  local function obtenerOpciones()
+    local listaOpciones = type(opciones) == "function" and opciones() or opciones
+    return type(listaOpciones) == "table" and listaOpciones or {}
+  end
+
   -- La lista cuelga de UIParent y no del selector: así no la recorta un ScrollFrame (el panel de ajustes) ni cambia con
-  -- su escala. Se esconde con el selector.
+  -- su escala. Se esconde con el selector. Si hay muchas opciones (> MAX_FILAS_LISTA), se desplaza con la rueda.
   local lista = CreateFrame("Frame", nil, UIParent)
   lista:SetFrameStrata("FULLSCREEN_DIALOG")
   lista:SetPoint("TOPLEFT", selector, "BOTTOMLEFT", 0, -2)
-  lista:SetSize(180, #opciones * ALTO_FILA + 2)
+  lista:SetClampedToScreen(true)
+  lista:SetSize(width, ALTO_FILA + 2)
   lista:EnableMouse(true)
   Estilo.fondo(lista)
   if forge then Estilo.forgeTrim(lista) end
   lista:Hide()
   selector.lista = lista
+
+  local scroll = CreateFrame("ScrollFrame", nil, lista)
+  scroll:SetPoint("TOPLEFT", lista, "TOPLEFT", 1, -1)
+  scroll:SetSize(width - 2, ALTO_FILA)
+  scroll:EnableMouseWheel(true)
+  local contenedor = CreateFrame("Frame", nil, scroll)
+  contenedor:SetSize(width - 2, ALTO_FILA)
+  scroll:SetScrollChild(contenedor)
+  scroll:SetScript("OnMouseWheel", function(self, delta)
+    local maximo = self:GetVerticalScrollRange()
+    if maximo > 0 then
+      local pos = self:GetVerticalScroll() - delta * ALTO_FILA * 2
+      if pos < 0 then
+        pos = 0
+      elseif pos > maximo then
+        pos = maximo
+      end
+      self:SetVerticalScroll(pos)
+    end
+  end)
+  selector.scroll = scroll
 
   -- Pulsar fuera cierra la lista: un fondo invisible que cubre la pantalla, justo por debajo de la lista.
   local fondo = CreateFrame("Frame", nil, UIParent)
@@ -268,32 +298,70 @@ function UI.selector(padre, texto, opciones, get, set, forge)
   end)
 
   selector.filas = {}
-  for k, opcion in ipairs(opciones) do
-    local fila = UI.boton(lista, opcion.texto, function()
-      set(opcion.valor)
-      lista:Hide()
-      selector.refrescar()
-    end, forge)
-    fila:SetSize(178, ALTO_FILA)
-    fila:SetPoint("TOPLEFT", lista, "TOPLEFT", 1, -1 - (k - 1) * ALTO_FILA)
-    selector.filas[k] = fila
+  local function reconstruir(listaOpciones)
+    local n = #listaOpciones
+    for k = 1, n do
+      local opcion = listaOpciones[k]
+      local fila = selector.filas[k]
+      if not fila then
+        fila = UI.boton(contenedor, "", function(self)
+          set(self.valor)
+          lista:Hide()
+          selector.refrescar()
+        end, forge)
+        fila:SetSize(width - 2, ALTO_FILA)
+        fila:SetPoint("TOPLEFT", contenedor, "TOPLEFT", 0, -(k - 1) * ALTO_FILA)
+        fila.texto:SetSize(width - 12, ALTO_FILA)
+        fila.texto:SetWordWrap(false)
+        fila.refrescar = function()
+          fila.texto:SetText(resolver(fila.textoOpcion) or "")
+        end
+        selector.filas[k] = fila
+      end
+      fila.valor = opcion.valor
+      fila.textoOpcion = opcion.texto
+      fila.refrescar()
+      fila:Show()
+    end
+    for k = n + 1, #selector.filas do
+      selector.filas[k]:Hide()
+    end
+    local visibles = math.min(math.max(n, 1), MAX_FILAS_LISTA)
+    local altoLista = visibles * ALTO_FILA
+    local altoContenido = math.max(n, 1) * ALTO_FILA
+    contenedor:SetSize(width - 2, altoContenido)
+    scroll:SetSize(width - 2, altoLista)
+    lista:SetSize(width, altoLista + 2)
+    local maximo = scroll:GetVerticalScrollRange()
+    if scroll:GetVerticalScroll() > maximo then
+      scroll:SetVerticalScroll(maximo)
+    end
   end
 
   selector.refrescar = function()
+    local listaOpciones = obtenerOpciones()
+    reconstruir(listaOpciones)
     local actual = get()
-    local nombre = ""
-    for _, opcion in ipairs(opciones) do
+    local nombre = nil
+    for _, opcion in ipairs(listaOpciones) do
       if opcion.valor == actual then
         nombre = resolver(opcion.texto) or ""
+        break
       end
     end
-    selector.texto:SetText((resolver(texto) or "") .. ": " .. nombre)
-    for _, fila in ipairs(selector.filas) do
-      fila.refrescar()
+    if nombre == nil and #listaOpciones > 0 then
+      nombre = resolver(listaOpciones[1].texto) or ""
     end
+    selector.texto:SetText((resolver(texto) or "") .. ": " .. (nombre or ""))
   end
   selector:SetScript("OnClick", function()
-    lista:SetShown(not lista:IsShown())
+    if lista:IsShown() then
+      lista:Hide()
+    else
+      reconstruir(obtenerOpciones())
+      scroll:SetVerticalScroll(0)
+      lista:Show()
+    end
   end)
   selector.refrescar()
   return selector

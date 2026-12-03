@@ -135,6 +135,84 @@ function Arbol.pareceComando(nombre)
   return type(nombre) == "string" and string.find(nombre, "^%s*/") ~= nil
 end
 
+local PATRON_TSM = "[tT][sS][mM]"
+local PATRON_TRADESKILLMASTER = "[tT][rR][aA][dD][eE][sS][kK][iI][lL][lL][mM][aA][sS][tT][eE][rR]"
+
+local function siguienteMarcaTSM(texto)
+  local a1, b1 = string.find(texto, PATRON_TRADESKILLMASTER)
+  local a2, b2 = string.find(texto, PATRON_TSM)
+  if a1 and (not a2 or a1 <= a2) then
+    return a1, b1
+  end
+  return a2, b2
+end
+
+local function juntarSeparador(sepIzq, sepDer)
+  local ambos = sepIzq .. sepDer
+  if ambos == "" then
+    return ""
+  end
+  if string.find(ambos, "-", 1, true) then
+    return string.find(ambos, "%s") and " - " or "-"
+  end
+  if string.find(ambos, "_", 1, true) then
+    return "_"
+  end
+  return " "
+end
+
+-- Quita las menciones a TSM / TradeSkillMaster de un segmento externo y limpia los separadores sobrantes junto al corte.
+-- Los segmentos sin esas marcas se devuelven tal cual.
+function Arbol.limpiarNombreExterno(nombre)
+  if type(nombre) ~= "string" then
+    return nombre
+  end
+  local a, b = siguienteMarcaTSM(nombre)
+  if not a then
+    return nombre
+  end
+  local texto = nombre
+  while a do
+    local izq = string.sub(texto, 1, a - 1)
+    local der = string.sub(texto, b + 1)
+    local cuerpoIzq, sepIzq = string.match(izq, "^(.-)([%s_%-]*)$")
+    local sepDer, cuerpoDer = string.match(der, "^([%s_%-]*)(.*)$")
+    if cuerpoIzq == "" then
+      texto = cuerpoDer
+    elseif cuerpoDer == "" then
+      texto = cuerpoIzq
+    else
+      texto = cuerpoIzq .. juntarSeparador(sepIzq, sepDer) .. cuerpoDer
+    end
+    a, b = siguienteMarcaTSM(texto)
+  end
+  texto = string.gsub(texto, "^%s+", "")
+  texto = string.gsub(texto, "%s+$", "")
+  if texto == "" or texto == ROTO then
+    return "SnetForever"
+  end
+  return texto
+end
+
+function Arbol.limpiarRutaExterna(ruta)
+  if type(ruta) ~= "string" or ruta == "" then
+    return ruta
+  end
+  if not siguienteMarcaTSM(ruta) then
+    return ruta
+  end
+  local partes, desde = {}, 1
+  while true do
+    local a = string.find(ruta, SEP, desde, true)
+    local trozo = string.sub(ruta, desde, (a or #ruta + 1) - 1)
+    partes[#partes + 1] = Arbol.limpiarNombreExterno(trozo)
+    if not a then
+      return table.concat(partes, SEP)
+    end
+    desde = a + 1
+  end
+end
+
 -- Un nombre que escribe el jugador: sin espacios a los lados, no vacío, sin el separador (TSM tampoco lo admite) y que no
 -- parezca un comando del chat.
 local function nombreValido(nombre)
@@ -292,6 +370,38 @@ local function ponerCompra(c, porRuta, pisar)
   end
 end
 
+-- Los grupos elegidos para el escaneo de subastas (comercio.gruposSubasta[ruta] = true): igual que gruposCompra.
+local function llevarSubasta(c, rutas)
+  local sacadas = {}
+  local elegidos = c.gruposSubasta
+  if type(elegidos) == "table" then
+    for _, r in ipairs(rutas) do
+      if elegidos[r] ~= nil then
+        sacadas[r] = elegidos[r]
+        elegidos[r] = nil
+      end
+    end
+  end
+  return sacadas
+end
+
+local function ponerSubasta(c, porRuta, pisar)
+  if next(porRuta) == nil then
+    return
+  end
+  if c.gruposSubasta == nil then
+    c.gruposSubasta = {}
+  end
+  if type(c.gruposSubasta) ~= "table" then
+    return
+  end
+  for r, v in pairs(porRuta) do
+    if pisar or c.gruposSubasta[r] == nil then
+      c.gruposSubasta[r] = v
+    end
+  end
+end
+
 -- Un nombre de la lista plana vieja convertido en un nombre de grupo de primer nivel.
 local function nombreMigrado(nombre)
   if type(nombre) ~= "string" then
@@ -427,6 +537,212 @@ local function migrar(c, v2)
   c._v1grupos = viejos -- la marca, lo último
 end
 
+local function ahora()
+  for _, nombre in ipairs({"GetServerTime", "time"}) do
+    local f = rawget(_G, nombre)
+    if type(f) == "function" then
+      local ok, t = pcall(f)
+      if ok and type(t) == "number" then
+        return t
+      end
+    end
+  end
+  return 0
+end
+
+-- Migración única y sin pérdida: limpia las menciones a TSM / TradeSkillMaster de las rutas ya guardadas y archiva el
+-- mapa original en v2._antesNombresTSM. Si dos rutas convergen en el mismo destino, los objetos se juntan y los overrides
+-- propios del destino se conservan (solo se copian los tipos que le faltaban).
+local function migrarNombresTSM(c, v2)
+  if v2._sinNombresTSM == 1 then
+    return
+  end
+  local cambios
+  local function apuntarCambio(ruta)
+    local r = ruta
+    while r ~= "" do
+      if cambios and cambios[r] ~= nil then
+        break
+      end
+      local nueva = Arbol.limpiarRutaExterna(r)
+      if nueva ~= r then
+        cambios = cambios or {}
+        cambios[r] = nueva
+      end
+      r = padreDe(r)
+    end
+  end
+  for ruta in pairs(v2.grupos) do
+    if valida(ruta) and siguienteMarcaTSM(ruta) then
+      apuntarCambio(ruta)
+    end
+  end
+  for clave, ruta in pairs(v2.objetos) do
+    if v2.grupos[ruta] == nil and claveValida(clave) and valida(ruta) and siguienteMarcaTSM(ruta) then
+      apuntarCambio(ruta)
+    end
+  end
+  if not cambios then
+    v2._sinNombresTSM = 1
+    return
+  end
+
+  local viejas = {}
+  for vieja in pairs(cambios) do
+    viejas[#viejas + 1] = vieja
+  end
+  table.sort(viejas)
+
+  v2._antesNombresTSM = {cuando = ahora(), rutas = cambios}
+
+  local gruposViejos = {}
+  for _, vieja in ipairs(viejas) do
+    if v2.grupos[vieja] ~= nil then
+      gruposViejos[#gruposViejos + 1] = vieja
+      v2.grupos[vieja] = nil
+    end
+  end
+  for _, vieja in ipairs(gruposViejos) do
+    local r = cambios[vieja]
+    while r ~= "" do
+      v2.grupos[r] = true
+      r = padreDe(r)
+    end
+  end
+
+  for clave, ruta in pairs(v2.objetos) do
+    if claveValida(clave) and type(ruta) == "string" then
+      local nueva = cambios[ruta]
+      if nueva then
+        v2.objetos[clave] = nueva
+      end
+    end
+  end
+
+  if type(v2.gruposOps) == "table" then
+    local srcOps = {}
+    for _, vieja in ipairs(viejas) do
+      if v2.gruposOps[vieja] ~= nil then
+        srcOps[vieja] = v2.gruposOps[vieja]
+        v2.gruposOps[vieja] = nil
+      end
+    end
+    for _, vieja in ipairs(viejas) do
+      local origen = srcOps[vieja]
+      if type(origen) == "table" then
+        local nueva = cambios[vieja]
+        local destino = v2.gruposOps[nueva]
+        if destino == nil then
+          v2.gruposOps[nueva] = origen
+        elseif type(destino) == "table" then
+          for tipo, lista in pairs(origen) do
+            if destino[tipo] == nil then
+              destino[tipo] = lista
+            end
+          end
+        end
+      end
+    end
+  end
+
+  if type(c.reglas) == "table" then
+    local srcReglas = {}
+    for _, vieja in ipairs(viejas) do
+      local k = claveRegla(vieja)
+      if c.reglas[k] ~= nil then
+        srcReglas[vieja] = c.reglas[k]
+        c.reglas[k] = nil
+      end
+    end
+    for _, vieja in ipairs(viejas) do
+      if srcReglas[vieja] ~= nil then
+        local k = claveRegla(cambios[vieja])
+        if c.reglas[k] == nil then
+          c.reglas[k] = srcReglas[vieja]
+        end
+      end
+    end
+  end
+
+  for _, campo in ipairs({"gruposCompra", "gruposSubasta"}) do
+    local tabla = c[campo]
+    if type(tabla) == "table" then
+      local src = {}
+      for _, vieja in ipairs(viejas) do
+        if tabla[vieja] ~= nil then
+          src[vieja] = tabla[vieja]
+          tabla[vieja] = nil
+        end
+      end
+      for _, vieja in ipairs(viejas) do
+        if src[vieja] ~= nil then
+          local nueva = cambios[vieja]
+          if tabla[nueva] == nil then
+            tabla[nueva] = src[vieja]
+          end
+        end
+      end
+    end
+  end
+
+  if type(c.auctionScans) == "table" then
+    for _, listaClave in ipairs({"recent", "favorites"}) do
+      local lista = c.auctionScans[listaClave]
+      if type(lista) == "table" then
+        local idsVistos = {}
+        local escribirIdx = 1
+        for i = 1, #lista do
+          local preset = lista[i]
+          local mantener = true
+          if type(preset) == "table" and type(preset.routes) == "table" then
+            local cambioPreset = false
+            for _, r in ipairs(preset.routes) do
+              if type(r) == "string" and (cambios[r] or Arbol.limpiarRutaExterna(r) ~= r) then
+                cambioPreset = true
+                break
+              end
+            end
+            if cambioPreset then
+              local vistas, nuevasRutas = {}, {}
+              for _, r in ipairs(preset.routes) do
+                if type(r) == "string" then
+                  local nr = cambios[r] or Arbol.limpiarRutaExterna(r)
+                  if not vistas[nr] then
+                    vistas[nr] = true
+                    nuevasRutas[#nuevasRutas + 1] = nr
+                  end
+                end
+              end
+              table.sort(nuevasRutas)
+              preset.routes = nuevasRutas
+              if type(preset.mode) == "string" then
+                preset.id = preset.mode .. "\001" .. table.concat(nuevasRutas, "\001")
+              end
+            end
+            if type(preset.id) == "string" then
+              if idsVistos[preset.id] then
+                mantener = false
+              else
+                idsVistos[preset.id] = true
+              end
+            end
+          end
+          if mantener then
+            lista[escribirIdx] = preset
+            escribirIdx = escribirIdx + 1
+          end
+        end
+        for i = escribirIdx, #lista do
+          lista[i] = nil
+        end
+      end
+    end
+  end
+
+  olvidar()
+  v2._sinNombresTSM = 1
+end
+
 -- Lo guardado del árbol (comercio.v2, y comercio para las reglas) listo para usar, o nil si aún no hay cuenta. Migra la
 -- primera vez.
 local function datos()
@@ -439,6 +755,7 @@ local function datos()
     and type(tree.operaciones) == "table" and type(tree.fuentes) == "table"
     and type(commerce.reglas) == "table" and type(commerce.grupos) == "table" and type(commerce.papelera) == "table" then
     migrar(commerce, tree)
+    migrarNombresTSM(commerce, tree)
     return tree, commerce
   end
   pcall(SNF.Guardado.preparar)
@@ -453,6 +770,7 @@ local function datos()
     asegurarTabla(v2, campo)
   end
   migrar(c, v2)
+  migrarNombresTSM(c, v2)
   return v2, c
 end
 
@@ -669,6 +987,8 @@ local function reubicar(v2, c, ruta, nueva)
   local reglasViejas = llevarReglas(c, viejas)
   local opsViejas = llevarOps(v2, viejas)
   local compraViejas = llevarCompra(c, viejas)
+  local subastaViejas = llevarSubasta(c, viejas)
+  local subastaNuevas = {}
   local compraNuevas = {}
   local opsNuevas = {}
   local reglasNuevas = {}
@@ -683,6 +1003,9 @@ local function reubicar(v2, c, ruta, nueva)
     end
     if compraViejas[par[1]] ~= nil then
       compraNuevas[par[2]] = compraViejas[par[1]]
+    end
+    if subastaViejas[par[1]] ~= nil then
+      subastaNuevas[par[2]] = subastaViejas[par[1]]
     end
     local set = porRuta[par[1]]
     if set then
@@ -699,6 +1022,7 @@ local function reubicar(v2, c, ruta, nueva)
   ponerReglas(c, reglasNuevas, true)
   ponerOps(v2, opsNuevas, true)
   ponerCompra(c, compraNuevas, true)
+  ponerSubasta(c, subastaNuevas, true)
   return cambios
 end
 
@@ -778,6 +1102,10 @@ function Arbol.borrar(ruta)
   if next(compra) ~= nil then
     entrada.compra = compra
   end
+  local subasta = llevarSubasta(c, entrada.grupos)
+  if next(subasta) ~= nil then
+    entrada.subasta = subasta
+  end
   asegurarTabla(v2, "_papelera") -- si había otra cosa, queda en _roto
   table.insert(v2._papelera, entrada)
   return true
@@ -788,6 +1116,7 @@ local function entradaBuena(e)
   return type(e) == "table" and valida(e.ruta) and type(e.grupos) == "table"
     and (e.objetos == nil or type(e.objetos) == "table") and (e.reglas == nil or type(e.reglas) == "table")
     and (e.ops == nil or type(e.ops) == "table") and (e.compra == nil or type(e.compra) == "table")
+    and (e.subasta == nil or type(e.subasta) == "table")
 end
 
 function Arbol.recuperar(ruta)
@@ -860,6 +1189,14 @@ function Arbol.recuperar(ruta)
     end
   end
   ponerCompra(c, compra, false)
+  local subasta = {}
+  for r, v in pairs(entrada.subasta or {}) do
+    local d = nueva(r)
+    if d then
+      subasta[d] = v
+    end
+  end
+  ponerSubasta(c, subasta, false)
   table.remove(v2._papelera, pos)
   return true, destino
 end

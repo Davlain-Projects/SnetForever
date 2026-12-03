@@ -17,7 +17,9 @@
 // en esa versión se quita, y sin `--tools` se prohíben las demás herramientas con `--disallowedTools`. Sin
 // `--system-prompt-file` las instrucciones del sistema van delante de la entrada, por stdin (nunca como texto largo
 // en la línea de órdenes).
+import * as fsReal from 'node:fs';
 import { existsSync, mkdirSync, writeFileSync, readFileSync, renameSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { join, basename } from 'node:path';
 import { carpetaDatos, cuarentenaNueva } from './rutas.mjs';
@@ -35,14 +37,94 @@ export const TIEMPO_OPUS = 300_000;
 // CLAUDE_CODE_USE_BEDROCK/VERTEX/FOUNDRY/ANTHROPIC_AWS…, CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR… Se conserva CLAUDE_CODE_OAUTH_TOKEN
 // (el token de suscripción de `claude setup-token`). La lista está en proceso.mjs (codex.mjs también los quita).
 export { PREFIJOS_ANTHROPIC };
-// Los tres que se pueden elegir en el chat: «Rápido», «Más listo» y «El más capaz». Son alias de Claude Code: el CLI los
-// resuelve al modelo más nuevo de esa familia que tenga la cuenta.
+// Los tres niveles clásicos de respaldo y los slugs/alias reales de Claude Code.
 export const MODELOS = ['haiku', 'sonnet', 'opus'];
-const TIEMPOS = { haiku: TIEMPO_HAIKU, sonnet: TIEMPO_SONNET, opus: TIEMPO_OPUS };
+const NOMBRE_MODELO_CLAUDE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/; // nunca empieza por «-»
+const ALIAS_AUTO = new Set(['auto', 'defecto']);
+const ALIAS_CLAUDE: Array<{ id: string; nombre: string }> = [
+  { id: 'haiku', nombre: 'Claude Haiku (Fast)' },
+  { id: 'sonnet', nombre: 'Claude Sonnet (Balanced)' },
+  { id: 'opus', nombre: 'Claude Opus (Most capable)' },
+  { id: 'fable', nombre: 'Claude Fable' },
+];
 
-/** Tiempo máximo por defecto de una pregunta con ese modelo: 120 s haiku, 180 s sonnet, 300 s opus; lo raro, el de haiku. */
+/** ¿Es un alias o slug de modelo válido para pasar a `claude --model`? */
+export function esModeloValido(modelo: any): boolean {
+  return typeof modelo === 'string' && !ALIAS_AUTO.has(modelo) && NOMBRE_MODELO_CLAUDE.test(modelo);
+}
+
+/**
+ * Lee el catálogo real de modelos de Claude Code desde `<USERPROFILE|HOME>/.claude/cache/model-catalog/*.json`
+ * (el archivo con mayor `fetchedAt`, saltando `.badges.json` y archivos sin `catalog.config.models`),
+ * con `section === 'main'` primero y luego `'overflow'`, seguido de los alias de respaldo deduplicados.
+ */
+export function leerCatalogoModelosClaude({
+  env = process.env,
+  fs = fsReal,
+}: {
+  env?: Record<string, string | undefined>;
+  fs?: typeof fsReal;
+} = {}): Array<{ id: string; nombre: string }> {
+  const home = env?.USERPROFILE || env?.HOME || homedir();
+  const dir = join(home, '.claude', 'cache', 'model-catalog');
+  let archivos: string[] = [];
+  try {
+    const entradas = fs.readdirSync(dir);
+    archivos = entradas
+      .map((e: any) => (typeof e === 'string' ? e : e?.name || ''))
+      .filter((n: string) => n.toLowerCase().endsWith('.json') && !n.toLowerCase().endsWith('.badges.json'))
+      .sort();
+  } catch {
+    archivos = [];
+  }
+  let mejorModelos: any[] | null = null;
+  let mejorFetchedAt = -Infinity;
+  for (const nombreArchivo of archivos) {
+    const ruta = join(dir, nombreArchivo);
+    try {
+      const raw = fs.readFileSync(ruta, 'utf8');
+      const j = JSON.parse(raw);
+      const lista = j?.catalog?.config?.models;
+      if (!Array.isArray(lista) || lista.length === 0) continue;
+      const ts = Number.isFinite(Number(j?.fetchedAt)) ? Number(j.fetchedAt) : 0;
+      if (mejorModelos === null || ts > mejorFetchedAt) {
+        mejorModelos = lista;
+        mejorFetchedAt = ts;
+      }
+    } catch {
+      // archivo ilegible o JSON roto: se ignora
+    }
+  }
+  const catalogo: Array<{ id: string; nombre: string }> = [];
+  const vistos = new Set<string>();
+  const agregar = (idCrudo: any, nombreCrudo?: any) => {
+    const id = typeof idCrudo === 'string' ? idCrudo.trim() : '';
+    if (!esModeloValido(id) || vistos.has(id)) return;
+    vistos.add(id);
+    const nombre = typeof nombreCrudo === 'string' && nombreCrudo.trim() ? nombreCrudo.trim() : id;
+    catalogo.push({ id, nombre });
+  };
+  if (mejorModelos) {
+    const principales = mejorModelos.filter((m) => m && typeof m === 'object' && m.section === 'main');
+    const resto = mejorModelos.filter((m) => m && typeof m === 'object' && m.section !== 'main');
+    for (const m of [...principales, ...resto]) {
+      const id = typeof m.id === 'string' ? m.id.trim() : '';
+      const nombre = typeof m.name === 'string' && m.name.trim()
+        ? `Claude ${String(m.name).trim().replace(/^Claude\s+/i, '')}`
+        : id;
+      agregar(id, nombre);
+    }
+  }
+  for (const alias of ALIAS_CLAUDE) agregar(alias.id, alias.nombre);
+  return catalogo;
+}
+
+/** Tiempo máximo por defecto de una pregunta con ese modelo: 300 s opus/fable, 180 s sonnet, 120 s haiku u otro. */
 export function tiempoDe(modelo) {
-  return MODELOS.includes(modelo) ? TIEMPOS[modelo] : TIEMPO_HAIKU;
+  const s = typeof modelo === 'string' ? modelo.toLowerCase() : '';
+  if (s.includes('opus') || s.includes('fable')) return TIEMPO_OPUS;
+  if (s.includes('sonnet')) return TIEMPO_SONNET;
+  return TIEMPO_HAIKU;
 }
 // 12-nov: la IA busca en internet lo que no está en la base. Solo esas dos; todo lo que toca el PC sigue prohibido.
 export const HERRAMIENTAS_WEB = 'WebSearch,WebFetch';
@@ -125,7 +207,7 @@ export async function detectarOpciones(c) {
  * de siempre. Sin `herramientas`, exactamente los de siempre. Un nombre de herramienta raro lanza un error.
  */
 export function argumentos(opciones, { modelo, sistemaArchivo, mcpVacio, herramientas = null }) {
-  if (!MODELOS.includes(modelo)) throw new Error('modelo no válido');
+  if (!esModeloValido(modelo)) throw new Error('modelo no válido');
   const a = ['-p'];
   const tiene = (o) => opciones.has(o);
   const con = Boolean(herramientas) && puedeHerramientas(opciones);
@@ -318,7 +400,7 @@ export function clasificarAuth(codigo, stdout) {
  * 'desconocido' hay que explicar `motivo` («no se pudo comprobar la cuenta», o la causa concreta) con el texto
  * `desconocido` de textos.mjs; con 'sin_sesion', 'pago_por_uso' o 'sin_instalar', su texto de error.
  */
-export async function comprobar(c) {
+export async function comprobar(c, { env = process.env, fs = fsReal }: { env?: Record<string, string | undefined>; fs?: typeof fsReal } = {}) {
   if (!c || !existsSync(c.ruta)) return { estado: 'sin_instalar' };
   const info = await informacion(c);
   if (info.error === 'ENOENT') return { estado: 'sin_instalar' };
@@ -329,13 +411,23 @@ export async function comprobar(c) {
     const ayuda = await ejecutar(c, ['auth', 'status', '--help']);
     info.authJson = !ayuda.error && !ayuda.tiempo && /--json\b/.test(ayuda.stdout + ayuda.stderr);
   }
-  const r = await ejecutar(c, info.authJson ? ['auth', 'status', '--json'] : ['auth', 'status'], { env: entorno(process.env, info.opciones) });
+  const r = await ejecutar(c, info.authJson ? ['auth', 'status', '--json'] : ['auth', 'status'], { env: entorno(env, info.opciones) });
   if (r.error === 'ENOENT') return { estado: 'sin_instalar' };
   if (r.error) return { estado: 'desconocido', version: info.version, motivo: (ERRORES_ARRANQUE[r.error] || [])[1] || MOTIVO_DESCONOCIDO };
   if (r.tiempo) return { estado: 'desconocido', version: info.version, motivo: MOTIVO_DESCONOCIDO };
   const estado = clasificarAuth(r.codigo, r.stdout);
   log('info', `claude comprobar: ${estado} (versión ${info.version})`);
-  return estado === 'desconocido' ? { estado, version: info.version, motivo: MOTIVO_DESCONOCIDO } : { estado, version: info.version };
+  if (estado === 'desconocido') return { estado, version: info.version, motivo: MOTIVO_DESCONOCIDO };
+  if (estado === 'ok') {
+    const catalogoModelos = leerCatalogoModelosClaude({ env, fs });
+    return {
+      estado,
+      version: info.version,
+      catalogoModelos,
+      modelos: catalogoModelos.map((m) => m.id),
+    };
+  }
+  return { estado, version: info.version };
 }
 
 // ---------- preguntar ----------
@@ -431,12 +523,31 @@ const ERRORES_ARRANQUE = {
  * qué leyó). Si esta versión no tiene `--strict-mcp-config` y `--mcp-config`, la pregunta va como siempre y el éxito
  * trae `sinHerramientas: true`.
  */
-export async function preguntar(c, { modelo, sistema, entrada, tiempoMax, herramientas = null }) {
+export async function preguntar(c, {
+  modelo,
+  sistema,
+  entrada,
+  tiempoMax,
+  herramientas = null,
+  configClaude = null,
+}: {
+  modelo?: any;
+  sistema?: any;
+  entrada?: any;
+  tiempoMax?: any;
+  herramientas?: any;
+  configClaude?: any;
+} = {}) {
   const t0 = Date.now();
-  if (!MODELOS.includes(modelo)) return fallar('fallo', 'modelo no válido', t0);
+  let modeloEfectivo = modelo;
+  if (modelo === 'auto' || modelo === 'defecto' || modelo === '') {
+    const cfgModelo = typeof configClaude?.modelo === 'string' ? configClaude.modelo.trim() : '';
+    modeloEfectivo = esModeloValido(cfgModelo) ? cfgModelo : 'haiku';
+  }
+  if (!esModeloValido(modeloEfectivo)) return fallar('fallo', 'modelo no válido', t0);
   if (herramientas && !herramientasValidas(herramientas)) return fallar('fallo', 'herramientas no válidas', t0);
   if (!c || !existsSync(c.ruta)) return fallar('sin_instalar', 'claude no está en este PC', t0);
-  const limite = tiempoMax ?? (herramientas ? tiempoConHerramientas(modelo) : tiempoDe(modelo));
+  const limite = tiempoMax ?? (herramientas ? tiempoConHerramientas(modeloEfectivo) : tiempoDe(modeloEfectivo));
   const info = await informacion(c, limite);
   if (info.error) {
     const [tipo, detalle] = ERRORES_ARRANQUE[info.error] || ['fallo', `no se pudo arrancar (${info.error})`];
@@ -470,7 +581,7 @@ export async function preguntar(c, { modelo, sistema, entrada, tiempoMax, herram
 
   let r;
   try {
-    const args = argumentos(info.opciones, { modelo, sistemaArchivo, mcpVacio, herramientas: conHerramientas ? herramientas : null });
+    const args = argumentos(info.opciones, { modelo: modeloEfectivo, sistemaArchivo, mcpVacio, herramientas: conHerramientas ? herramientas : null });
     r = await ejecutar(c, args, {
       entrada: conArchivo ? entrada : `${sistema}\n\n${entrada}`,
       tiempoMax: quedan,
@@ -509,7 +620,7 @@ export async function preguntar(c, { modelo, sistema, entrada, tiempoMax, herram
   }
   if (!json || typeof json.result !== 'string') return fallar('fallo', 'respuesta ilegible', t0);
   const ms = Date.now() - t0;
-  log('info', `claude ${modelo} respondió en ${ms} ms`);
+  log('info', `claude ${modeloEfectivo} respondió en ${ms} ms`);
   const exito: {
     ok: boolean;
     texto: typeof json.result;

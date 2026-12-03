@@ -70,25 +70,17 @@ end
 -- Envio.cancelar()                              suelta la espera (libre) y quita la franja.
 -- Envio.nueva()                                 el siguiente mensaje lleva nueva = true (conversación nueva).
 -- Envio.esperando() -> boolean                 ¿hay un mensaje en camino (fase enviando o pensando)?
--- Envio.puedeParar() -> boolean                 en pensando, con un mensaje mandado a TATI (la cabecera al enviar, no la
---                                               de ahora: cambiar de cerebro a mitad no lo deja imparable) y sin estar
---                                               ya parando.
--- Envio.parar() -> boolean                      manda por la franja {v = 1, tipo = "parar", pj, idioma, id = sesión-P<k>,
---                                               turno = id del mensaje} sin gastar ranura y marca `parando`.
 -- Envio.sesion() -> texto                       los 4 dígitos hexadecimales de esta sesión con que empiezan los ids
---                                               («a3f0-7»; los latidos de ia/latido.lua, «a3f0-L1»).
--- Envio.estado() -> {fase, id?, desde, detalle?, tipo?, texto?, sigue?, parando?}   fase: «libre», «enviando», «pensando» o
---   «error». `sigue`: segundos desde el envío, solo si consta que el turno sigue (pulsos o cabecera); `parando`: true.
---   Errores propios del addon: detalle = clave de L (CHAT_SIN_APP, CHAT_SIN_RESPUESTA, CHAT_FALLO_INTERNO,
---   CHAT_PARADO_SIN_CONFIRMAR). Un registro de error con tipo «detenido» no es un error: deja la fase en libre.
+--                                               («a3f0-7»).
+-- Envio.estado() -> {fase, id?, desde, detalle?, tipo?, texto?}   fase: «libre», «enviando», «pensando» o «error».
+--   Errores propios del addon: detalle = clave de L (CHAT_SIN_APP, CHAT_SIN_RESPUESTA, CHAT_FALLO_INTERNO).
 --   Errores de la app (registro t = "error", P6): detalle = nil, tipo = tipo de la app (sin_sesion, limite…) y
 --   texto = el texto que manda la app, ya en el idioma del mensaje (se pinta tal cual).
 --
 -- Mensajes internos: SNF_IA_ESTADO(fase, detalle, registro?) en cada cambio (detalle = {parte, total} al enviar —solo
 -- vale total—, la clave del error propio, o nil con el registro de error de la app como tercer argumento);
 -- SNF_IA_RESPUESTA(registro) cuando llega la respuesta (también una tardía tras CHAT_SIN_APP o CHAT_SIN_RESPUESTA con el
--- mismo id); SNF_IA_AVISO("CHAT_SIN_SONIDO") al enviar sin sonido, una vez hasta que el sonido vuelva y se vaya;
--- SNF_IA_SIGUE cuando cambia lo que dice la barra de un turno largo (como mucho una vez por minuto) o al empezar a parar.
+-- mismo id); SNF_IA_AVISO("CHAT_SIN_SONIDO") al enviar sin sonido, una vez hasta que el sonido vuelva y se vaya.
 --
 -- Plazos, contados desde el envío:
 --   con sonido  enviando 45 s sin el «recibido» → error CHAT_SIN_APP; en pensando se carga una ranura a los 60 y 150 s.
@@ -98,16 +90,6 @@ end
 --   siempre     420 s sin respuesta → error CHAT_SIN_RESPUESTA (tarea 16: las guías de la IA tardan más).
 --   con opus    los mismos 420 s; con sonido se carga además una ranura a los 240 y 300 s (el timbre avisa); sin sonido
 --               valen los repasos de 210, 330 y 405 s. Cuenta el modelo con que se mandó el mensaje.
---
--- Turno largo de TATI: no hay tope de tiempo mientras conste que sigue. Con Claude o Codex nada de esto cuenta.
---   con sonido  cada pulso de «recibido» de la paridad del mensaje, ya en pensando, es una señal de vida. Con alguna, no
---               vale el plazo de 420 s ni se hacen repasos (el timbre del final avisa); SIN_VIDA s sin pulso → CHAT_SIN_APP.
---   sin sonido  si la cabecera del buzón dice `turno` = este mensaje, pasados los repasos de la tabla se hace otro cada
---               REPASO_SIGUE s mientras quede más de una ranura de las que la app escribió (de r a r + 15). Sin ellas,
---               CHAT_SIN_RESPUESTA.
---   silencio    al vencer SIN_VIDA, si Timbres.sonido() ya no responde, no se corta: pasa al modo sin sonido.
---   parar       sin sonido, un repaso a los PARAR_REPASO s para recoger el `detenido` (gasta una ranura); con sonido avisa
---               el timbre. A los PARAR_ESPERA s sin registro, CHAT_PARADO_SIN_CONFIRMAR.
 --   acuse       un pulso de paridad en enviando con la franja a la vista y 0 vueltas queda pendiente y vale al acabar la
 --               primera vuelta (mientras tanto no salta CHAT_SIN_APP). SNF_IA_RECIBIDO_ID, con el id exacto, vale al momento.
 ---------------------------------------------------------------------------------------------------
@@ -122,12 +104,6 @@ local REPASOS_SIN_SONIDO = {5, 12, 25, 45, 75, 120, 210, 330, 405}
 local SIN_RESPUESTA_OPUS = 420
 local REPASOS_CON_SONIDO_OPUS = {60, 150, 240, 300}
 local REPASOS_SIN_SONIDO_OPUS = {5, 12, 25, 45, 75, 120, 210, 330, 405}
-local SIN_VIDA = 90 -- segundos sin pulso, en un turno que ya los daba, para dar la app por ida
-local REPASO_SIGUE = 90 -- sin sonido: entre repasos, pasada la tabla, mientras la cabecera diga que el turno sigue
-local PARAR_ESPERA = 30 -- segundos que se espera la confirmación de parar
-local PARAR_REPASO = 20 -- sin sonido: a estos segundos de pulsar Parar se mira el buzón (la app da `detenido` a los 15 s)
-local RANURAS_POR_PUBLICACION = 16 -- la app escribe de r a r + 15
-local BASE_TRAMAS_PARAR = 49152 -- números de trama de parar: lejos de los mensajes (n × PARTES_MAX) y de los latidos (32768)
 
 local sesion = string.format("%04x", math.random(0, 65535))
 local contador = 0 -- respaldo si no hay SnetForeverPJ.ia
@@ -140,15 +116,6 @@ local errorInterno = nil
 local avisadoSinSonido = false -- ya se avisó de que no hay sonido (se rearma cuando el sonido vuelve)
 local inicio, sinSonido, repasos, siguienteRepaso = 0, false, nil, 1
 local sinRespuesta = SIN_RESPUESTA -- el plazo del mensaje en camino (más largo con opus)
-local ultimaVida = nil -- momento del último pulso de vida del turno
-local parandoDesde = nil -- momento en que se pidió parar
-local franjaParar = nil -- momento en que se enseñó la franja de parar (nil: ya no está)
-local kParar = 0 -- mensajes de parar de esta sesión
-local ultimaRanura = 0 -- la última ranura que la app escribe para este mensaje
-local proximoExtra = 0 -- sin sonido: segundos desde el envío del siguiente repaso pasada la tabla
-local minutoSigue = nil -- el minuto que enseña la barra
-local deTati = false -- este mensaje lo contesta TATI (lo decía la cabecera al enviar, o su `turno` después)
-local repasoParar = false -- sin sonido: falta el repaso de después de pulsar Parar
 local acusePendiente = false -- llegó un pulso con la franja aún sin ninguna vuelta: vale al acabar la primera
 
 local function ahora()
@@ -190,7 +157,6 @@ end
 
 -- Deja de vigilar plazos y de mirar los timbres deprisa.
 local function soltar()
-  ultimaVida, parandoDesde, franjaParar, minutoSigue = nil, nil, nil, nil
   acusePendiente = false
   if marco then
     marco:SetScript("OnUpdate", nil)
@@ -210,76 +176,12 @@ local function pensar()
   cambiar("pensando")
 end
 
--- Sin sonido: ¿dice la cabecera del último buzón que la app sigue con este mensaje?
-local function sigueEnCabecera()
-  if not sinSonido or estado.fase ~= "pensando" then
-    return false
-  end
-  local e = SNF.Buzon.estadoApp()
-  return type(e) == "table" and e.turno == estado.id
-end
-
--- ¿Queda más de una ranura de las que la app ha escrito para este mensaje?
-local function quedanRanuras()
-  return SNF.Buzon.proxima() < ultimaRanura
-end
-
--- Los segundos desde el envío, si consta que el turno sigue.
-local function segundosSigue()
-  if estado.fase == "pensando" and (ultimaVida or sigueEnCabecera()) then
-    return ahora() - inicio
-  end
-  return nil
-end
-
--- Repinta la barra solo cuando cambia el minuto que enseña.
-local function avisarSigue()
-  local s = segundosSigue()
-  if s then
-    local minuto = math.max(1, floor(s / 60))
-    if minuto ~= minutoSigue then
-      minutoSigue = minuto
-      SNF.Eventos.emitir("SNF_IA_SIGUE")
-    end
-  end
-end
-
 local function alPasarTiempo()
   if not esperando() then
     return
   end
   local t = ahora() - inicio
-  if franjaParar and SNF.Franja.vueltas() >= VUELTAS_SIN_SONIDO and ahora() - franjaParar >= SEGUNDOS_SIN_SONIDO then
-    franjaParar = nil
-    SNF.Franja.ocultar()
-  end
-  if parandoDesde then
-    if repasoParar and ahora() - parandoDesde >= PARAR_REPASO then
-      repasoParar = false
-      if SNF.Buzon.proxima() <= SNF.Buzon.RANURAS then
-        SNF.Buzon.cargar("repaso")
-        if not esperando() then
-          return
-        end
-      end
-    end
-    if ahora() - parandoDesde >= PARAR_ESPERA then
-      return fallar("CHAT_PARADO_SIN_CONFIRMAR")
-    end
-  elseif ultimaVida then
-    if ahora() - ultimaVida >= SIN_VIDA then
-      if SNF.Timbres.sonido() then
-        return fallar("CHAT_SIN_APP")
-      end
-      -- Se ha silenciado el juego: sin sonido no llegan pulsos, pero la app sigue. Pasa a mirar el buzón (el primer repaso
-      -- sale ya y trae la cabecera); si el sonido vuelve y llegan pulsos, sigue con la vida normal.
-      ultimaVida = nil
-      sinSonido = true
-      repasos = REPASOS_SIN_SONIDO
-      siguienteRepaso = 1
-      proximoExtra = math.max(repasos[#repasos], t) + REPASO_SIGUE
-    end
-  elseif t >= sinRespuesta and not (sigueEnCabecera() and quedanRanuras()) then
+  if t >= sinRespuesta then
     return fallar("CHAT_SIN_RESPUESTA")
   end
   if estado.fase == "enviando" then
@@ -295,26 +197,11 @@ local function alPasarTiempo()
   end
   -- Cargas de repaso, solo en pensando (en enviando la app aún no ha leído nada). Una sola carga por fotograma, aunque
   -- hayan vencido varios plazos. Si la carga trae la respuesta, o un oyente envía otro mensaje, el estado cambia y se sale.
-  -- Con pulsos de vida no se repasa: los timbres funcionan y el del final avisa, así no se gastan ranuras.
-  if estado.fase == "pensando" and not ultimaVida then
-    if repasos[siguienteRepaso] then
-      if t >= repasos[siguienteRepaso] then
-        while repasos[siguienteRepaso] and t >= repasos[siguienteRepaso] do
-          siguienteRepaso = siguienteRepaso + 1
-        end
-        SNF.Buzon.cargar("repaso")
-      end
-    elseif t >= proximoExtra and sigueEnCabecera() and quedanRanuras() then
-      proximoExtra = t + REPASO_SIGUE
-      local antes = SNF.Buzon.proxima()
-      SNF.Buzon.cargar("repaso")
-      if SNF.Buzon.proxima() == antes then
-        ultimaRanura = 0 -- la ranura no se pudo cargar: sin esto, la cabecera vieja lo tendría esperando para siempre
-      end
+  if estado.fase == "pensando" and repasos[siguienteRepaso] and t >= repasos[siguienteRepaso] then
+    while repasos[siguienteRepaso] and t >= repasos[siguienteRepaso] do
+      siguienteRepaso = siguienteRepaso + 1
     end
-  end
-  if esperando() then
-    avisarSigue()
+    SNF.Buzon.cargar("repaso")
   end
 end
 
@@ -403,53 +290,9 @@ end
 -- que se ve en cada momento no se sigue); en un error propio, la clave de L (CHAT_SIN_APP…). En un error de la app,
 -- `tipo` (sin_sesion…) y `texto` (el del registro, en el idioma del mensaje).
 function Envio.estado()
-  local s = segundosSigue()
   return {
     fase = estado.fase, id = estado.id, desde = estado.desde, detalle = estado.detalle, tipo = estado.tipo, texto = estado.texto,
-    sigue = s and floor(s) or nil,
-    parando = parandoDesde ~= nil or nil,
   }
-end
-
-function Envio.puedeParar()
-  if estado.fase ~= "pensando" or parandoDesde or not deTati then
-    return false
-  end
-  -- A una app vieja el «parar» le entraría como una pregunta con el texto vacío.
-  local e = SNF.Buzon.estadoApp()
-  return type(e) == "table" and e.sabeParar == true
-end
-
--- Manda el «parar» por la franja, armado como un latido (ia/latido.lua): no gasta ninguna ranura. La franja se oculta
--- tras 2 vueltas y 3 s (alPasarTiempo). El resultado llega por el camino normal, con el registro `detenido`.
-function Envio.parar()
-  if not Envio.puedeParar() then
-    return false
-  end
-  local pj = SNF.Personaje.clave()
-  if not pj then
-    return false
-  end
-  local k = kParar + 1
-  local id = sesion .. "-P" .. string.format("%d", k)
-  local json = SNF.JSON.codificar({v = 1, tipo = "parar", pj = pj, idioma = SNF.L.idioma(), id = id, turno = estado.id})
-  local comprimido = Envio.comprimir(json)
-  local partes = Envio.partes(pj, id, comprimido or json, comprimido and 1 or 0, SNF.Buzon.proxima(), SNF.Buzon.cursor())
-  if not partes then
-    return false
-  end
-  local ok, err = pcall(SNF.Franja.mostrar, partes, (BASE_TRAMAS_PARAR + k * Envio.PARTES_MAX) % 65536, {sinAviso = true})
-  if not ok then
-    errorInterno = tostring(err)
-    SNF.Franja.ocultar()
-    return false
-  end
-  kParar = k
-  parandoDesde = ahora()
-  franjaParar = parandoDesde
-  repasoParar = sinSonido
-  SNF.Eventos.emitir("SNF_IA_SIGUE")
-  return true
 end
 
 -- El último fallo interno al enviar (para depurar; no se enseña al jugador).
@@ -487,12 +330,17 @@ function Envio.enviar(texto)
   local id = sesion .. "-" .. string.format("%d", n)
   limpio = cortarUtf8(limpio, TEXTO_MAX)
   local modelo = SNF.Ajustes.get("ia.modelo")
+  if SNF.Chat and type(SNF.Chat.modeloEnvio) == "function" then
+    modelo = SNF.Chat.modeloEnvio(modelo)
+  else
+    modelo = SNF.Ajustes.modeloIaValido(modelo) and modelo or "haiku"
+  end
   local pj = SNF.Personaje.clave()
   local mensaje = {
     v = 1,
     pj = pj,
     idioma = SNF.L.idioma(),
-    modelo = (modelo == "sonnet" or modelo == "opus") and modelo or "haiku", -- lo raro, el rápido
+    modelo = modelo, -- lo raro o ajeno al motor activo, normalizado
     nueva = nuevaPendiente or nil,
     texto = limpio,
     refs = refs,
@@ -557,12 +405,7 @@ function Envio.enviar(texto)
     repasos = sinSonido and REPASOS_SIN_SONIDO or REPASOS_CON_SONIDO
   end
   siguienteRepaso = 1
-  ultimaVida, parandoDesde, franjaParar, minutoSigue = nil, nil, nil, nil
   acusePendiente = false
-  local cabecera = SNF.Buzon.estadoApp()
-  deTati = type(cabecera) == "table" and cabecera.motorNombre == "tati"
-  ultimaRanura = math.min(SNF.Buzon.proxima() + RANURAS_POR_PUBLICACION - 1, SNF.Buzon.RANURAS)
-  proximoExtra = repasos[#repasos] + REPASO_SIGUE
   SNF.Timbres.atento(true)
   cambiar("enviando", {id = id, detalle = {parte = 1, total = #partes}})
   vigilar()
@@ -585,23 +428,11 @@ end
 SNF.Eventos.escuchar("SNF_IA_RECIBIDO", function(paridad)
   local n = estado.id and tonumber(estado.id:match("%-(%d+)$"))
   if n and paridad == ((n % 2 == 0) and "par" or "impar") then
-    if estado.fase == "pensando" then
-      -- Ya estaba recibido: este pulso es la app diciendo que el turno sigue.
-      -- Solo con TATI: con Claude o Codex un pulso suelto no cambia sus plazos ni sus repasos.
-      if deTati then
-        ultimaVida = ahora()
-        sinSonido = false
-      end
-    elseif estado.fase == "enviando" and SNF.Franja.vueltas() == 0 and (SNF.Franja.visible() or deTati) then
+    if estado.fase == "enviando" and SNF.Franja.vueltas() == 0 and SNF.Franja.visible() then
       -- Solo lleva la paridad: puede ser de un turno anterior, y ocultar ya la franja dejaría el mensaje sin leer. Tampoco
       -- se tira: la app puede leer la última parte y acusar antes de que suba el contador.
       acusePendiente = true
-      -- Con el chat cerrado la franja no avanza y el mensaje sigue en enviando: los pulsos de TATI evitan el corte de los
-      -- 420 s, y si dejan de llegar, SIN_VIDA dice que la app se ha ido.
-      if deTati and not SNF.Franja.visible() then
-        ultimaVida = ahora()
-      end
-    else
+    elseif estado.fase == "enviando" then
       recibido()
     end
   end
@@ -617,30 +448,11 @@ SNF.Eventos.escuchar("SNF_IA_RECIBIDO_ID", function(id)
   end
 end)
 
--- La cabecera con el `turno` de este mensaje demuestra que es de TATI, aunque al enviar aún no se supiera el motor.
-SNF.Eventos.escuchar("SNF_IA_CABECERA", function(e)
-  if esperando() and type(e) == "table" and e.turno == estado.id then
-    deTati = true
-  end
-end)
-
 -- Errores propios tras los que una respuesta tardía todavía vale.
-local ERRORES_TARDIOS = {CHAT_SIN_APP = true, CHAT_SIN_RESPUESTA = true, CHAT_PARADO_SIN_CONFIRMAR = true}
-
--- Lo que TATI manda sin pregunta (origen = "tati", msg = "tati-<seq>"): se enseña como una respuesta, pero no es la de
--- ningún mensaje del jugador, así que no toca la fase, el plazo ni la franja. Solo el del personaje que juega.
-local function esDeTati(registro)
-  return registro.origen == "tati" and registro.t == "respuesta" and registro.pj == SNF.Personaje.clave()
-end
+local ERRORES_TARDIOS = {CHAT_SIN_APP = true, CHAT_SIN_RESPUESTA = true}
 
 SNF.Eventos.escuchar("SNF_IA_REGISTRO", function(registro)
   if type(registro) ~= "table" then
-    return
-  end
-  if registro.origen == "tati" then
-    if esDeTati(registro) then
-      SNF.Eventos.emitir("SNF_IA_RESPUESTA", registro)
-    end
     return
   end
   if registro.msg == nil or registro.msg ~= estado.id then
@@ -656,10 +468,6 @@ SNF.Eventos.escuchar("SNF_IA_REGISTRO", function(registro)
     SNF.Eventos.emitir("SNF_IA_RESPUESTA", registro)
   elseif registro.t == "error" and not tardia then
     soltar()
-    if registro.tipo == "detenido" then
-      cambiar("libre", {registro = registro}) -- lo ha parado el jugador: no es un error
-    else
-      cambiar("error", {tipo = registro.tipo, texto = registro.texto, registro = registro})
-    end
+    cambiar("error", {tipo = registro.tipo, texto = registro.texto, registro = registro})
   end
 end)

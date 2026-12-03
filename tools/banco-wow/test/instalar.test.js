@@ -11,6 +11,8 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const INSTALAR = path.join(AQUI, '..', 'src', 'instalar.js');
 const ORIGEN = path.resolve(AQUI, '..', '..', '..', 'addons', 'SnetForever');
 const ORIGEN_COMERCIO = path.resolve(AQUI, '..', '..', '..', 'addons', 'SnetForever_Comercio');
+const ORIGEN_RUTAS = path.resolve(AQUI, '..', '..', '..', 'addons', 'SnetForever_Rutas');
+const ORIGEN_MISIONES = path.resolve(AQUI, '..', '..', '..', 'addons', 'SnetForever_Misiones');
 
 function temporal() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'snf-instalar-'));
@@ -163,4 +165,46 @@ test('instalar: un .lua sobrante se mueve a la cuarentena (con sufijo si ya exis
   assert.equal(fs.readFileSync(movido, 'utf8'), '-- sobrante 1');
   const hermanos = fs.readdirSync(path.dirname(movido)).filter((n) => n.startsWith('viejo.lua'));
   assert.equal(hermanos.length, 2);
+});
+
+test('instalar.js --con-datos copia los cuatro addons en una carpeta vacía y verifica coincidencia exacta', () => {
+  const { addons, cuarentena } = preparar({ datos: false });
+  const r = spawnSync(process.execPath, [INSTALAR, '--con-datos'], {
+    encoding: 'utf8',
+    env: { ...process.env, SNF_ADDONS: addons, SNF_CUARENTENA: cuarentena },
+  });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  for (const [nombre, origen] of [
+    ['SnetForever_Rutas', ORIGEN_RUTAS],
+    ['SnetForever_Misiones', ORIGEN_MISIONES],
+    ['SnetForever', ORIGEN],
+    ['SnetForever_Comercio', ORIGEN_COMERCIO],
+  ]) {
+    const destino = path.join(addons, nombre);
+    assert.deepEqual(listar(destino), listar(origen), nombre);
+    for (const f of listar(origen)) {
+      assert.ok(fs.readFileSync(path.join(origen, f)).equals(fs.readFileSync(path.join(destino, f))), `${nombre}/${f}`);
+    }
+    assert.match(r.stdout, new RegExp(`${nombre}: origen y destino coinciden`), nombre);
+  }
+  assert.deepEqual(fs.readdirSync(cuarentena), []);
+});
+
+test('instalar.js con SNF_INSTALAR_DATOS=1 aparta sobrantes .lua de SnetForever_Rutas en el mismo sello que SnetForever', () => {
+  const { addons, cuarentena } = preparar({ datos: false });
+  for (const nombre of ['SnetForever_Rutas', 'SnetForever']) {
+    fs.mkdirSync(path.join(addons, nombre), { recursive: true });
+    fs.writeFileSync(path.join(addons, nombre, 'sobrante.lua'), `-- ${nombre}`);
+  }
+  const r = spawnSync(process.execPath, [INSTALAR], {
+    encoding: 'utf8',
+    env: { ...process.env, SNF_ADDONS: addons, SNF_CUARENTENA: cuarentena, SNF_INSTALAR_DATOS: '1' },
+  });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const sellos = fs.readdirSync(cuarentena);
+  assert.equal(sellos.length, 1, 'un solo sello para toda la pasada');
+  for (const nombre of ['SnetForever_Rutas', 'SnetForever']) {
+    assert.equal(fs.existsSync(path.join(addons, nombre, 'sobrante.lua')), false);
+    assert.equal(fs.readFileSync(path.join(cuarentena, sellos[0], nombre, 'sobrante.lua'), 'utf8'), `-- ${nombre}`);
+  }
 });

@@ -522,15 +522,18 @@ function carpetaConBuzon(buzon) {
 
 test('un mensaje del buzón con dibujos: se ponen solos y sale la línea en el chat', () => {
   const pj = (() => { const n = nuevaMaquina(); const c = n.lua('SnetForever.Personaje.clave()'); n.cerrar(); return c; })();
-  const dir = carpetaConBuzon({
-    v: 1, seq: 7, registros: [{
-      seq: 7, pj, msg: 'tati-7', t: 'respuesta', origen: 'tati', texto: 'Te lo dibujo.',
-      dibujos: [T({ texto: 'Por aquí' }), T({ tipo: 'marca', marca: 8, puntos: [70, 70], texto: 'El jefe' }), T({ tipo: 'nada' })],
-    }],
-  });
+  const dir = carpetaConBuzon({ v: 1, seq: 0, registros: [] });
   const m = crearMaquina({ addonsDir: dir, entrar: false, ...ES });
   try {
     m.lua('SlashCmdList.SNET("chat")');
+    m.lua('SnetForever.Envio.enviar("dibuja")');
+    const id = m.lua('SnetForever.Envio.estado().id');
+    writeFileSync(join(dir, nombreRanura(1), 'buzon.lua'), `SNF_BUZON = ${aLua({
+      v: 1, seq: 7, registros: [{
+        seq: 7, pj, msg: id, t: 'respuesta', texto: 'Te lo dibujo.',
+        dibujos: [T({ texto: 'Por aquí' }), T({ tipo: 'marca', marca: 8, puntos: [70, 70], texto: 'El jefe' }), T({ tipo: 'nada' })],
+      }],
+    })}\n`);
     m.lua('SnetForever.Buzon.cargar("timbre")');
     assert.equal(m.lua(`${D}.cuantos()`), 2);
     assert.equal(m.lua(`${MC}.quitarDibujos:IsEnabled()`), true);
@@ -634,16 +637,30 @@ test('revisión: sin SetMouseClickEnabled (cliente sin él) no hay zona del tool
 
 test('revisión: la línea del chat dice los trazos sin dibujar (ruta sin guía activa) y no deja un «|» impar antes de «…»', () => {
   const pj = (() => { const n = nuevaMaquina(); const c = n.lua('SnetForever.Personaje.clave()'); n.cerrar(); return c; })();
-  const dir = carpetaConBuzon({
-    v: 1, seq: 7, registros: [
-      { seq: 7, pj, msg: 'tati-7', t: 'respuesta', origen: 'tati', texto: 'Te lo dibujo.',
-        dibujos: [T({ texto: `${'x'.repeat(39)}||yyyy` }), { ruta: true, tipo: 'linea' }] },
-      { seq: 8, pj, msg: 'tati-8', t: 'respuesta', origen: 'tati', texto: 'Y la ruta.', dibujos: [{ ruta: true, tipo: 'linea' }] },
-    ],
-  });
+  const dir = carpetaConBuzon({ v: 1, seq: 0, registros: [] });
+  const r2 = nombreRanura(2);
+  mkdirSync(join(dir, r2), { recursive: true });
+  writeFileSync(join(dir, r2, `${r2}.toc`), `## Interface: 16001\n## Title: SnetForever - Respuestas 002\n## LoadOnDemand: 1\n## Dependencies: SnetForever\n\nbuzon.lua\n`);
+  writeFileSync(join(dir, r2, 'buzon.lua'), 'SNF_BUZON = nil\n');
   const m = crearMaquina({ addonsDir: dir, entrar: false, ...ES });
   try {
     m.lua('SlashCmdList.SNET("chat")');
+    m.lua('SnetForever.Envio.enviar("uno")');
+    const id1 = m.lua('SnetForever.Envio.estado().id');
+    writeFileSync(join(dir, nombreRanura(1), 'buzon.lua'), `SNF_BUZON = ${aLua({
+      v: 1, seq: 7, registros: [{
+        seq: 7, pj, msg: id1, t: 'respuesta', texto: 'Te lo dibujo.',
+        dibujos: [T({ texto: `${'x'.repeat(39)}||yyyy` }), { ruta: true, tipo: 'linea' }],
+      }],
+    })}\n`);
+    m.lua('SnetForever.Buzon.cargar("timbre")');
+    m.lua('SnetForever.Envio.enviar("dos")');
+    const id2 = m.lua('SnetForever.Envio.estado().id');
+    writeFileSync(join(dir, r2, 'buzon.lua'), `SNF_BUZON = ${aLua({
+      v: 1, seq: 8, registros: [{
+        seq: 8, pj, msg: id2, t: 'respuesta', texto: 'Y la ruta.', dibujos: [{ ruta: true, tipo: 'linea' }],
+      }],
+    })}\n`);
     m.lua('SnetForever.Buzon.cargar("timbre")');
     const lineas = (m.lua(`(function()
       local s, t = ${MC}.mensajes, {}

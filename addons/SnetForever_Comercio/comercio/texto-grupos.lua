@@ -1094,13 +1094,20 @@ local function readTsmExport(source)
   if not ok or type(v) ~= "table" or v[1] ~= "TSM_EXPORT" or type(v[3]) ~= "string" or type(v[4]) ~= "table" then
     return nil
   end
+  local A = SNF.Arbol
   local nombre = recortar(string.gsub(v[3], SEP, " "))
+  if nombre ~= "" and A and A.limpiarRutaExterna then
+    nombre = A.limpiarRutaExterna(nombre)
+  end
   if nombre == "" then
     nombre = msg("TEXTOGRUPOS_IMPORTED_GROUP")
   end
   local grupos, rutas = {}, {}
   local function grupoEn(relativa)
     local completa = relativa == "" and nombre or (nombre .. SEP .. relativa)
+    if A and A.limpiarRutaExterna then
+      completa = A.limpiarRutaExterna(completa)
+    end
     local partes = niveles(completa)
     if not partes then
       return nil

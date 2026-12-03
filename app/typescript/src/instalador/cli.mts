@@ -31,6 +31,8 @@ import { fileURLToPath } from 'node:url';
 import { CLAVE_PUBLICA } from '../actualizar/clave-publica.mjs';
 import { ErrorManifiesto } from '../actualizar/manifiesto.mjs';
 import { CARPETAS, ErrorPaquete, desempaquetar } from '../actualizar/paquete.mjs';
+import { comprobar as comprobarAgy, resolverAgy } from '../agy.mjs';
+import { comprobar as comprobarT3, resolverT3 } from '../t3.mjs';
 import { comprobar as comprobarClaude, resolverClaude } from '../claude.mjs';
 import { comprobar as comprobarCodex, resolverCodex } from '../codex.mjs';
 import { CODIGOS_OCUPADO, ESPERAS_REINTENTO } from '../fsseguro.mjs';
@@ -40,7 +42,8 @@ import { moverDentro, moverSinPisar } from '../mover.mjs';
 import { cerrojoVivo, idiomaDeLaApp } from '../principal.mjs';
 import { infoProceso } from '../proceso.mjs';
 import { carpetaDatos, cuarentenaComponentes, cuarentenaNueva, leerConfig, raizCuarentena } from '../rutas.mjs';
-import { GUIA_IA, TEXTOS_CLI } from '../textos.mjs';
+import { TEXTOS_CLI } from '../textos.mjs';
+import { GUIA_IA_MOTORES, NOMBRES_MOTOR } from '../textos-motores.mjs';
 import { ErrorInstalar, MARCA_ROTO, PREPARANDO, instalarComponentes } from './componentes.mjs';
 import { COMPONENTES_ADDONS, leerPaquetes } from './paquetes.mjs';
 
@@ -58,7 +61,7 @@ const RANURA = /^SnetForever_(?:R\d{3}|P\d{2})$/i; // respuestas (R) y precios d
 const DE_INSTALAR = Object.freeze({
   juego_abierto: 'juego_abierto', carpeta: 'carpeta', paquete: 'paquete', compatibilidad: 'paquete', sin_permiso: 'sin_permiso', ocupado: 'ocupado',
 });
-const NOMBRE_MOTOR = { claude: 'Claude Code', codex: 'ChatGPT (Codex)' };
+const NOMBRE_MOTOR = NOMBRES_MOTOR;
 
 /** Un error de una orden con su `codigo` de F6. `mensaje` null = el de `TEXTOS_CLI.codigos`; `extra` va en el JSON. */
 class ErrorCli extends Error {
@@ -255,7 +258,7 @@ async function instalar({ env, clavePublica, juego, opciones, T }) {
 
 // ---------- comprobar-ia ----------
 
-// comprobar() de claude.mjs o codex.mjs, que no debería lanzar; si lanza, 'desconocido'. Solo {estado, version?}.
+// comprobar() de cada motor, que no debería lanzar; si lanza, 'desconocido'. Solo {estado, version?}.
 async function estadoDe(comprobar) {
   try {
     const r = await comprobar();
@@ -266,14 +269,25 @@ async function estadoDe(comprobar) {
 }
 
 async function comprobarIa({ env, idioma, T }) {
-  const [claude, codex] = await Promise.all([
+  const config = leerConfig(env);
+  const [agy, t3, claude, codex] = await Promise.all([
+    estadoDe(() => comprobarAgy(resolverAgy({ config, env }), { env })),
+    estadoDe(() => comprobarT3(resolverT3({ config, env }), { configT3: config?.t3, env })),
     estadoDe(() => comprobarClaude(resolverClaude({ env }))),
     estadoDe(() => comprobarCodex(resolverCodex({ env }))),
   ]);
-  const motor = claude.estado === 'ok' ? 'claude' : codex.estado === 'ok' ? 'codex' : null;
-  const guia = motor ? null : [...GUIA_IA[idioma]];
+  const motor = agy.estado === 'ok'
+    ? 'agy'
+    : t3.estado === 'ok'
+      ? 't3'
+      : claude.estado === 'ok'
+        ? 'claude'
+        : codex.estado === 'ok'
+          ? 'codex'
+          : null;
+  const guia = motor ? null : [...(GUIA_IA_MOTORES[idioma] || GUIA_IA_MOTORES.es)];
   // Inno enseña la línea 1 del .txt: «Listo: usarás …» o la guía entera en una línea.
-  return { mensaje: motor ? formatear(T.iaLista, NOMBRE_MOTOR[motor]) : guia.join(' '), claude, codex, guia };
+  return { mensaje: motor ? formatear(T.iaLista, NOMBRE_MOTOR[motor]) : guia.join(' '), agy, t3, claude, codex, guia };
 }
 
 // ---------- cerrar-app ----------

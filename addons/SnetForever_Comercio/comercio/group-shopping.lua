@@ -86,9 +86,12 @@ end
 
 local function addRow(scan, job, price, available, quantity, total, overLimit, auctionID)
   nextID = nextID + 1
+  local info = SNF.API.infoObjeto(job.item)
+  local pct = (job.threshold and job.threshold > 0) and math.floor((price / job.threshold) * 100 + 0.5) or nil
   local row = {id = nextID, item = job.item, key = job.key, route = job.route, operation = job.operation,
     name = SNF.Datos.nombreItem(job.item), price = price, available = available, quantity = quantity,
-    total = total, threshold = job.threshold, clip = job.clip, overLimit = overLimit, auctionID = auctionID, mercancia = not auctionID}
+    total = total, threshold = job.threshold, clip = job.clip, overLimit = overLimit, auctionID = auctionID,
+    mercancia = not auctionID, icono = SNF.API.iconoObjeto(job.item), calidad = info and info.ca or nil, pct = pct}
   scan.rows[#scan.rows + 1] = row
   scan.index[row.id] = {row = row, job = job}
 end

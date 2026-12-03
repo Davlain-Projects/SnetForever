@@ -833,9 +833,16 @@ test('todas las claves de es están en en y al revés; los textos del chat exist
   assert.deepEqual([...en].filter((k) => !es.has(k)), []);
   for (const k of ['CHAT_TITULO', 'CHAT_ENVIAR', 'CHAT_NUEVA', 'CHAT_QUITAR_PINES', 'CHAT_QUITAR_MARCAS', 'CHAT_PENSANDO',
     'CHAT_ENVIANDO', 'CHAT_PROPUESTA_RUTA', 'CHAT_PROPUESTA_PINES', 'CHAT_PROPUESTA_GUIA', 'CHAT_VENDER', 'CHAT_USAR',
-    'CHAT_RUTA_TERMINADA', 'CHAT_APP_SIN_INSTALAR', 'CHAT_APP_SIN_SESION', 'CHAT_APP_PAGO_POR_USO', 'PANEL_IA_REQUISITO',
-    'AYUDA_CHAT']) {
+    'CHAT_RUTA_TERMINADA', 'CHAT_MOTOR_AGY', 'CHAT_MOTOR_T3', 'CHAT_MOTOR_CLAUDE', 'CHAT_MOTOR_CODEX',
+    'CHAT_APP_SIN_INSTALAR', 'CHAT_APP_SIN_SESION', 'CHAT_APP_PAGO_POR_USO',
+    'CHAT_APP_SIN_INSTALAR_AGY', 'CHAT_APP_SIN_SESION_AGY', 'CHAT_APP_LIMITE_AGY',
+    'CHAT_APP_SIN_INSTALAR_T3', 'CHAT_APP_SIN_SESION_T3', 'CHAT_APP_LIMITE_T3',
+    'PANEL_IA_REQUISITO', 'AYUDA_CHAT']) {
     assert.ok(es.has(k), k);
+  }
+  for (const retirada of ['CHAT_TATI_SIGUE', 'CHAT_PARAR', 'CHAT_PARANDO', 'CHAT_PARADO', 'CHAT_PARADO_SIN_CONFIRMAR']) {
+    assert.equal(es.has(retirada), false, `${retirada} retirada`);
+    assert.equal(en.has(retirada), false, `${retirada} retirada`);
   }
   assert.equal(es.has('PANEL_IA_NOTA'), false, 'PANEL_IA_REQUISITO sustituye a PANEL_IA_NOTA');
 });
@@ -1328,13 +1335,12 @@ test('ronda 1: con una ruta de pines a medias, la tarjeta dice que se quitará (
 });
 
 // ---------------------------------------------------------------------------------------------------
-// Turno largo con TATI: el botón «Parar», la barra y la línea «Parado». Sin animaciones: regla de interfaz.
+// Motores de la IA: AGY (Antigravity), T3 Code, Claude y Codex (en español e inglés)
 // ---------------------------------------------------------------------------------------------------
 
 const textoBoton = (m) => m.lua(`${MC}.enviar.texto:GetText()`);
 const botonActivo = (m) => m.lua(`${MC}.enviar:IsEnabled()`);
-const pulsarBoton = (m) => m.lua(`${MC}.enviar:GetScript("OnClick")(${MC}.enviar)`);
-const conMotor = (m, nombre) => m.lua(`SnetForever.Buzon.estadoApp = function() return {motorNombre = ${aLua(nombre)}, sabeParar = true} end`);
+const conMotor = (m, nombre) => m.lua(`SnetForever.Buzon.estadoApp = function() return {motor = "ok", motorNombre = ${aLua(nombre)}} end`);
 const pulsoDelMensaje = (m) => {
   const paridad = Number(estado(m).id.split('-')[1]) % 2 === 0 ? 'par' : 'impar';
   m.lua(`SnetForever.Eventos.emitir("SNF_IA_RECIBIDO", "${paridad}")`);
@@ -1342,129 +1348,233 @@ const pulsoDelMensaje = (m) => {
   for (let i = 0; i < 4 && estado(m).fase === 'enviando'; i++) m.avanzar(0.6);
 };
 
-test('con TATI, «Enviar» pasa a «Parar» en pensando; al pulsarlo queda inactivo y «Parado» es una línea normal', () => {
+test('motores: textoMotor y textoModelo cubren agy, t3, claude y codex en español e inglés', () => {
+  for (const [idioma, prefijo, rapido, capaz, ninguno] of [
+    ['esES', 'Motor', 'Rápido', 'El más capaz', 'sin conexión todavía'],
+    ['enUS', 'Engine', 'Fast', 'Most capable', 'not connected yet'],
+  ]) {
+    const m = abierto({ jugador: { idioma } });
+    const casos = [
+      ['agy', 'AGY (Antigravity)', `${rapido} (AGY)`, `${capaz} (AGY)`],
+      ['t3', 'T3 Code', `${rapido} (T3 Code)`, `${capaz} (T3 Code)`],
+      ['claude', 'Claude', `${rapido} (Haiku)`, `${capaz} (Opus)`],
+      ['codex', 'ChatGPT (Codex)', `${rapido} (Codex)`, `${capaz} (Codex)`],
+    ];
+    for (const [id, etiqueta, modHaiku, modOpus] of casos) {
+      m.lua('SnetForeverPJ.ia.motor = nil');
+      conMotor(m, id);
+      m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+      assert.equal(m.lua('SnetForever.Chat.textoMotor()'), `${prefijo}: ${etiqueta}`, `${idioma}/${id}`);
+      assert.equal(m.lua('SnetForever.Chat.textoModelo("haiku")'), modHaiku, `${idioma}/${id}/haiku`);
+      assert.equal(m.lua('SnetForever.Chat.textoModelo("opus")'), modOpus, `${idioma}/${id}/opus`);
+      assert.ok(m.lua(`${MC}.subtitulo:GetText()`).includes(etiqueta), `${idioma}/${id}`);
+    }
+    // Un motor desconocido o retirado (como «tati») no se acepta: vuelve a sin conexión todavía.
+    m.lua('SnetForeverPJ.ia.motor = "tati"');
+    conMotor(m, 'tati');
+    m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+    assert.equal(m.lua('SnetForever.Chat.textoMotor()'), `${prefijo}: ${ninguno}`, `${idioma}/desconocido`);
+    assert.equal(m.lua('SnetForever.Chat.textoModelo("haiku")'), rapido, `${idioma}/desconocido`);
+    sinErrores(m);
+  }
+});
+
+test('motores: los registros guardan motor agy y t3 en SnetForeverPJ.ia.motor e ignoran valores no válidos', () => {
   const m = abierto();
-  conMotor(m, 'tati');
-  assert.equal(textoBoton(m), L(m, 'CHAT_ENVIAR'));
-  escribir(m, 'hola');
-  assert.equal(textoBoton(m), L(m, 'CHAT_ENVIAR'), 'enviando aún no se puede parar');
-  pulsoDelMensaje(m);
-  assert.equal(estado(m).fase, 'pensando');
-  assert.equal(textoBoton(m), 'Parar');
-  assert.equal(botonActivo(m), true);
-  const antes = lineas(m).length;
-  pulsarBoton(m);
-  assert.equal(estado(m).parando, true);
-  assert.equal(textoBoton(m), 'Parar');
-  assert.equal(botonActivo(m), false, 'inactivo mientras para');
-  assert.equal(sinColor(m.lua(`${MC}.estado:GetText()`)), 'Parando…');
-  assert.equal(lineas(m).length, antes, 'pulsar no escribe nada en el chat');
-  registro(m, { t: 'error', tipo: 'detenido', texto: 'Parado' });
-  assert.equal(estado(m).fase, 'libre', 'no es un error');
-  assert.equal(estado(m).detalle, undefined);
-  assert.equal(ultima(m), 'Parado');
-  assert.equal(lineas(m).filter((l) => l === 'Parado').length, 1);
-  assert.equal(textoBoton(m), L(m, 'CHAT_ENVIAR'));
-  assert.equal(botonActivo(m), true);
-  assert.equal(m.lua(`${MC}.entrada:IsEnabled()`), true);
+  for (const id of ['agy', 't3', 'claude', 'codex']) {
+    m.lua(`SnetForever.Eventos.emitir("SNF_IA_REGISTRO", {seq = 1, pj = "x", msg = "m1", t = "respuesta", motor = ${aLua(id)}})`);
+    assert.equal(m.lua('SnetForeverPJ.ia.motor'), id);
+  }
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_REGISTRO", {seq = 2, pj = "x", msg = "m2", t = "respuesta", motor = "tati"})');
+  assert.equal(m.lua('SnetForeverPJ.ia.motor'), 'codex', 'un motor no válido no sobreescribe el guardado');
   sinErrores(m);
 });
 
-test('«Parado» sale en inglés como «Stopped»', () => {
-  const m = abierto({ jugador: { idioma: 'enUS' } });
-  conMotor(m, 'tati');
-  escribir(m, 'hello');
-  pulsoDelMensaje(m);
-  assert.equal(textoBoton(m), 'Stop');
-  pulsarBoton(m);
-  registro(m, { t: 'error', tipo: 'detenido', texto: 'Stopped' });
-  assert.equal(ultima(m), 'Stopped');
-  sinErrores(m);
+test('motores: avisos y errores sin texto usan la variante de AGY y T3 Code en español e inglés', () => {
+  for (const idioma of ['esES', 'enUS']) {
+    const m = abierto({ jugador: { idioma } });
+    for (const [id, sufijo] of [['agy', 'AGY'], ['t3', 'T3'], ['codex', 'CODEX']]) {
+      m.lua(`SnetForeverPJ.ia.motor = ${aLua(id)}`);
+      for (const estadoIA of ['sin_instalar', 'sin_sesion']) {
+        m.lua(`SnetForever.Buzon.estadoApp = function() return {motor = ${aLua(estadoIA)}, motorNombre = ${aLua(id)}} end`);
+        m.lua('SnetForever.Eventos.emitir("SNF_IA_APP", false)');
+        const clave = `CHAT_APP_${estadoIA.toUpperCase()}_${sufijo}`;
+        assert.equal(m.lua(`${MC}.aviso.texto:GetText()`), L(m, clave), `${idioma}/${id}/${estadoIA}`);
+      }
+      escribir(m, 'hola');
+      registro(m, { t: 'error', tipo: 'limite' });
+      assert.equal(ultima(m), L(m, `CHAT_APP_LIMITE_${sufijo}`), `${idioma}/${id}/limite`);
+      m.lua('SnetForever.Envio.cancelar()');
+    }
+    sinErrores(m);
+  }
 });
 
-test('con Claude o Codex el botón no cambia: sigue «Enviar» e inactivo mientras se espera', () => {
-  for (const motor of ['claude', 'codex']) {
+test('con los cuatro motores el botón sigue «Enviar» e inactivo mientras se espera respuesta', () => {
+  for (const motor of ['agy', 't3', 'claude', 'codex']) {
     const m = abierto();
     conMotor(m, motor);
     escribir(m, 'hola');
     pulsoDelMensaje(m);
-    assert.equal(estado(m).fase, 'pensando');
+    assert.equal(estado(m).fase, 'pensando', motor);
     assert.equal(textoBoton(m), L(m, 'CHAT_ENVIAR'), motor);
     assert.equal(botonActivo(m), false, motor);
     sinErrores(m);
   }
 });
 
-test('una cabecera con el turno de este mensaje, ya pensando, trae el botón de parar; sin él, no', () => {
+test('modelos dinámicos: los 4 motores usan estado.modelos (con respaldo clásico de 3 niveles en Claude si falta) y refrescan la cabecera', () => {
   const m = abierto();
-  escribir(m, 'hola');
-  pulsoDelMensaje(m);
-  assert.equal(textoBoton(m), L(m, 'CHAT_ENVIAR'));
-  conMotor(m, 'tati');
-  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", {motorNombre = "tati", sabeParar = true})');
-  assert.equal(textoBoton(m), L(m, 'CHAT_ENVIAR'), 'el mensaje no se mandó a TATI');
-  m.lua(`SnetForever.Eventos.emitir("SNF_IA_CABECERA", {motorNombre = "tati", sabeParar = true, turno = ${aLua(estado(m).id)}})`);
-  assert.equal(textoBoton(m), 'Parar');
+  const sub = () => m.lua(`${MC}.subtitulo:GetText()`);
+
+  // Claude sin e.modelos: conserva exactamente los 3 niveles clásicos de respaldo.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "claude",
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'haiku', texto: 'Rápido (Haiku)' },
+    { valor: 'sonnet', texto: 'Más listo (Sonnet)' },
+    { valor: 'opus', texto: 'El más capaz (Opus)' },
+  ]);
+  assert.equal(m.lua(`${CH}.textoModelo("claude-opus-5-5")`), 'Rápido (Haiku)');
+
+  // Claude con e.modelos y modeloDefectoNombre: muestra App (<defecto>) + modelos de Claude.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "claude", modelosMotor = "claude",
+    modeloDefectoNombre = "Claude Opus 5.5",
+    modelos = {
+      {id = "claude-opus-5-5", nombre = "Claude Opus 5.5"},
+      {id = "claude-sonnet-5-5", nombre = "Claude Sonnet 5.5"},
+      {id = "haiku", nombre = "Claude Haiku (Fast)"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'App (Claude Opus 5.5)' },
+    { valor: 'claude-opus-5-5', texto: 'Claude Opus 5.5' },
+    { valor: 'claude-sonnet-5-5', texto: 'Claude Sonnet 5.5' },
+    { valor: 'haiku', texto: 'Claude Haiku (Fast)' },
+  ]);
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claude-opus-5-5")');
+  assert.equal(m.lua(`${CH}.textoModelo("claude-opus-5-5")`), 'Claude Opus 5.5');
+  assert.equal(sub(), 'Motor: Claude · Claude Opus 5.5');
+
+  // Codex con e.modelos: muestra Por defecto de la app + modelos de Codex.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "codex", modelosMotor = "codex",
+    modelos = {
+      {id = "gpt-6.2-sol", nombre = "GPT-6.2-Sol"},
+      {id = "gpt-6.2-astra", nombre = "GPT-6.2-Astra"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'Por defecto de la app' },
+    { valor: 'gpt-6.2-sol', texto: 'GPT-6.2-Sol' },
+    { valor: 'gpt-6.2-astra', texto: 'GPT-6.2-Astra' },
+  ]);
+  assert.equal(sub(), 'Motor: ChatGPT (Codex) · Por defecto de la app');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "gpt-6.2-sol")');
+  assert.equal(sub(), 'Motor: ChatGPT (Codex) · GPT-6.2-Sol');
+
+  // AGY: lista App (<defecto>) + modelos válidos (filtra slugs inválidos) y muestra el nombre exacto en cabecera.
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "haiku")');
+  m.lua('SnetForeverPJ.ia.motor = "claude"'); // el motor en vivo de la cabecera manda sobre una respuesta vieja
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "agy", modelosMotor = "agy",
+    modeloDefectoNombre = "Gemini 4 Neon",
+    modelos = {
+      {id = "gemini-4-neon-high", nombre = "Gemini 4 Neon (High)"},
+      {id = "gemini-4-carbon-high", nombre = "Gemini 4 Carbon (High)"},
+      {id = "slug invalido!", nombre = "Ignorar"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'App (Gemini 4 Neon)' },
+    { valor: 'gemini-4-neon-high', texto: 'Gemini 4 Neon (High)' },
+    { valor: 'gemini-4-carbon-high', texto: 'Gemini 4 Carbon (High)' },
+  ]);
+  // Con ia.modelo = "haiku" (de Claude), cae al texto de auto sin quedar vacío.
+  assert.equal(sub(), 'Motor: AGY (Antigravity) · App (Gemini 4 Neon)');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "gemini-4-carbon-high")');
+  assert.equal(m.lua(`${CH}.textoModelo("gemini-4-carbon-high")`), 'Gemini 4 Carbon (High)');
+  assert.equal(sub(), 'Motor: AGY (Antigravity) · Gemini 4 Carbon (High)');
+
+  // T3 Code sin modeloDefectoNombre: primera opción «Por defecto de la app» (y en inglés «App default»).
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "t3", modelosMotor = "t3",
+    modelos = {
+      {id = "claudeAgent/claude-opus-5-5", nombre = "Claude · Claude Opus 5.5"},
+      {id = "antigravity/gemini-4-neon", nombre = "Antigravity · Gemini 4 Neon"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.deepEqual(m.lua(`${CH}.opcionesModelo()`), [
+    { valor: 'auto', texto: 'Por defecto de la app' },
+    { valor: 'claudeAgent/claude-opus-5-5', texto: 'Claude · Claude Opus 5.5' },
+    { valor: 'antigravity/gemini-4-neon', texto: 'Antigravity · Gemini 4 Neon' },
+  ]);
+  // Con ia.modelo todavía en un slug de AGY, cae a «Por defecto de la app».
+  assert.equal(sub(), 'Motor: T3 Code · Por defecto de la app');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claudeAgent/claude-opus-5-5")');
+  assert.equal(sub(), 'Motor: T3 Code · Claude · Claude Opus 5.5');
+
+  // En inglés, «Por defecto de la app» pasa a «App default».
+  m.lua('SnetForever.Ajustes.set("idioma", "en")');
+  assert.equal(m.lua(`${CH}.textoModelo("auto")`), 'App default');
+  assert.equal(sub(), 'Engine: T3 Code · Claude · Claude Opus 5.5');
+
+  // Si modelosMotor no coincide con el motor activo, vuelve a las etiquetas clásicas de respaldo.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "t3", modelosMotor = "agy",
+    modelos = {{id = "gemini-4-neon-high", nombre = "Gemini 4 Neon (High)"}},
+  } end`);
+  assert.equal(m.lua(`${CH}.textoModelo("opus")`), 'Most capable (T3 Code)');
   sinErrores(m);
 });
 
-test('la barra dice «TATI sigue trabajando… (N min)» con pulsos', () => {
-  const m = abierto();
-  conMotor(m, 'tati');
-  escribir(m, 'hola');
-  pulsoDelMensaje(m);
-  assert.equal(sinColor(m.lua(`${MC}.estado:GetText()`)), L(m, 'CHAT_PENSANDO'));
-  m.avanzar(30);
-  pulsoDelMensaje(m);
-  m.avanzar(0.1);
-  assert.equal(sinColor(m.lua(`${MC}.estado:GetText()`)), 'TATI sigue trabajando… (1 min)');
-  m.avanzar(30);
-  pulsoDelMensaje(m);
-  m.avanzar(30);
-  pulsoDelMensaje(m);
-  m.avanzar(0.1);
-  assert.equal(sinColor(m.lua(`${MC}.estado:GetText()`)), 'TATI sigue trabajando… (1 min)');
-  m.avanzar(30);
-  pulsoDelMensaje(m);
-  m.avanzar(0.1);
-  assert.equal(sinColor(m.lua(`${MC}.estado:GetText()`)), 'TATI sigue trabajando… (2 min)');
-  sinErrores(m);
-});
+test('cambio de motor normaliza ia.modelo ajeno y Envio.enviar manda auto acorde al texto mostrado', () => {
+  const m = nuevaMaquina();
+  m.lua('SnetForever.Ajustes.set("idioma", "es")');
+  m.lua(`${CH}.abrir()`);
 
-test('el botón de parar no anima ni cambia de color: sin AnimationGroup ni UIFrameFlash', () => {
-  for (const archivo of [join('ui', 'chat.lua'), join('ia', 'envio.lua')]) {
-    const fuente = readFileSync(join(RAIZ, 'addons', 'SnetForever', archivo), 'utf8');
-    assert.ok(!/CreateAnimationGroup|UIFrameFlash/.test(fuente), archivo);
-  }
-  const m = abierto();
-  m.lua(`rawset(_G, "DESTELLOS", 0)
-    rawset(_G, "UIFrameFlash", function() DESTELLOS = DESTELLOS + 1 end)
-    local b = ${MC}.enviar
-    rawset(_G, "ANIMADOS", 0)
-    b.CreateAnimationGroup = function() ANIMADOS = ANIMADOS + 1 end`);
-  conMotor(m, 'tati');
-  const color = () => m.lua(`{${MC}.enviar.texto:GetTextColor()}`);
-  const antes = color();
-  escribir(m, 'hola');
-  pulsoDelMensaje(m);
-  assert.equal(textoBoton(m), 'Parar');
-  assert.deepEqual(color(), antes, 'el mismo color');
-  pulsarBoton(m);
-  m.avanzar(5);
-  assert.equal(m.lua('DESTELLOS'), 0);
-  assert.equal(m.lua('ANIMADOS'), 0);
-  sinErrores(m);
-});
+  // 1. Con T3 Code activo, el jugador elige un modelo provider/model.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "t3", modelosMotor = "t3",
+    modelos = {
+      {id = "claudeAgent/claude-opus-5-5", nombre = "Claude · Claude Opus 5.5"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claudeAgent/claude-opus-5-5")');
+  assert.equal(m.lua(`${CH}.modeloEnvio("claudeAgent/claude-opus-5-5")`), 'claudeAgent/claude-opus-5-5');
 
-test('ronda1 p6: con una app vieja (sin sabeParar) el botón sigue «Enviar» e inactivo', () => {
-  const m = abierto();
-  m.lua('SnetForever.Buzon.estadoApp = function() return {motorNombre = "tati"} end');
-  escribir(m, 'hola');
-  pulsoDelMensaje(m);
-  assert.equal(estado(m).fase, 'pensando');
-  assert.equal(m.lua('SnetForever.Envio.puedeParar()'), false);
-  assert.equal(m.lua('SnetForever.Envio.parar()'), false);
-  assert.equal(textoBoton(m), L(m, 'CHAT_ENVIAR'));
-  assert.equal(botonActivo(m), false);
+  // 2. Cambia a Claude (defecto Opus 5.5): normaliza ia.modelo a "auto" y modeloEnvio devuelve "auto".
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "claude", modelosMotor = "claude",
+    modeloDefectoNombre = "Claude Opus 5.5",
+    modelos = {
+      {id = "claude-opus-5-5", nombre = "Claude Opus 5.5"},
+      {id = "claude-sonnet-5-5", nombre = "Claude Sonnet 5.5"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.equal(m.lua('SnetForever.Ajustes.get("ia.modelo")'), 'auto');
+  assert.equal(m.lua(`${CH}.textoModelo("auto")`), 'App (Claude Opus 5.5)');
+  assert.equal(m.lua(`${CH}.modeloEnvio("claudeAgent/claude-opus-5-5")`), 'auto');
+
+  // 3. Incluso si un slug ajeno quedó guardado antes de cambiar, Envio.enviar manda "auto" (nunca el slug de otro motor).
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claudeAgent/claude-opus-5-5")');
+  m.lua(`
+    rawset(_G, "ULTIMO_MSG_CHAT", nil)
+    SnetForever.Buzon.proxima = function() return 1 end
+    local orig = SnetForever.JSON.codificar
+    SnetForever.JSON.codificar = function(t) ULTIMO_MSG_CHAT = t; return orig(t) end
+  `);
+  const ok = m.lua('SnetForever.Envio.enviar("hola")');
+  assert.equal(ok, true);
+  assert.equal(m.lua('ULTIMO_MSG_CHAT.modelo'), 'auto');
   sinErrores(m);
 });

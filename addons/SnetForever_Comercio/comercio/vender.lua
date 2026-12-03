@@ -142,9 +142,9 @@ local function cheapest(rows, name, prices, ownAllowed)
 end
 
 local function decidePrice(name, rows, prices)
-  if prices.normal < prices.minimo then return nil, "normal_bajo_minimo" end
-  if prices.maximo < prices.minimo then return nil, "maximo_bajo_minimo" end
   local least, own = cheapest(rows, name, prices, true)
+  if prices.normal < prices.minimo then return nil, "normal_bajo_minimo", least, own end
+  if prices.maximo < prices.minimo then return nil, "maximo_bajo_minimo", least, own end
   local offer = least and (least - (own and 0 or prices.rebaja))
   local price, reason
   if not offer then
@@ -158,39 +158,48 @@ local function decidePrice(name, rows, prices)
   else
     price, reason = offer, "rebaja"
   end
-  if not price then return nil, reason end
+  if not price then return nil, reason, least, own end
   local safePrice = rounded(price, prices.minimo)
-  if not safePrice then return nil, "precio_invalido" end
-  return safePrice, reason
+  if not safePrice then return nil, "precio_invalido", least, own end
+  return safePrice, reason, least, own
 end
 
 function Vender.precioPara(item, name, rows)
   local prices, key = Vender.precios(item, name)
   if not prices then return nil, key end
-  return decidePrice(name, rows, prices)
+  local price, reason = decidePrice(name, rows, prices)
+  return price, reason
 end
 
 function Vender.decidir(item, name, rows, available, published, commodity)
   local prices, priceKey = Vender.precios(item, name)
   if not prices then return {publicar = false, motivo = priceKey} end
-  local price, reason = decidePrice(name, rows, prices)
-  if not price then return {publicar = false, motivo = reason} end
+  local duration, hours = Vender.duracion(field(name, "duracion"))
+  local price, reason, least, own = decidePrice(name, rows, prices)
+  local priceInfo = {minimo = prices.minimo, normal = prices.normal, maximo = prices.maximo, rebaja = prices.rebaja}
+  local function fail(motivo)
+    return {
+      publicar = false, motivo = motivo,
+      precios = priceInfo, competidorMin = least, esMiaMasBarata = own == true,
+      duracion = duration, horas = hours,
+    }
+  end
+  if not price then return fail(reason) end
   local quantities, key = Vender.cantidades(item, name)
-  if not quantities then return {publicar = false, motivo = key == "tope" and "invalid_limit" or key} end
+  if not quantities then return fail(key == "tope" and "invalid_limit" or key) end
   local rules = ruleSnapshot(item, name, "post", prices, quantities)
   local units = max(0, floor(available)) - quantities.reserva
-  if units <= 0 then return {publicar = false, motivo = "pocas"} end
+  if units <= 0 then return fail("pocas") end
   units = min(units, quantities.tope - max(0, floor(published)))
-  if units <= 0 then return {publicar = false, motivo = "tope"} end
+  if units <= 0 then return fail("tope") end
   local ledger = rawget(SNF, "Contabilidad")
   if quantities.caducadas > 0 and ledger and ledger.expirations(item) >= quantities.caducadas then
-    return {publicar = false, motivo = "caducadas"}
+    return fail("caducadas")
   end
 
   local info = commodity and SNF.API.infoObjeto(item)
   local stack = info and info.apilado or 1
   local batch = commodity and min(units, max(1, floor(stack)) * 40) or 1
-  local duration, hours = Vender.duracion(rules.duration)
   local bid, percent = nil, rules.bidPercent or 100
   if not commodity and percent > 0 and percent < 100 then
     local step = priceStep()
@@ -214,6 +223,7 @@ function Vender.decidir(item, name, rows, available, published, commodity)
     publicar = true, motivo = reason, precioUnidad = price, puja = bid, mercancia = commodity,
     porPublicacion = batch, publicaciones = floor(units / batch), resto = units % batch, unidades = units,
     duracion = duration, horas = hours, total = price * units, avisos = alerts, confirmar = confirm, rules = rules,
+    precios = priceInfo, competidorMin = least, esMiaMasBarata = own == true,
   }
 end
 

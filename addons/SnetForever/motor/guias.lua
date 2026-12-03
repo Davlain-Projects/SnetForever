@@ -120,6 +120,51 @@ end
 
 Guias.niveles = niveles
 
+-- Quita referencias visibles de marcas externas en nombres y títulos sin tocar claves internas ni códigos |cRXP_.
+function Guias.limpiarMarcaExterna(texto)
+  if type(texto) ~= "string" or texto == "" then
+    return texto
+  end
+  local s = texto
+  s = string.gsub(s, "%(%s*[Rr][Ee][Ss][Tt][Ee][Dd][Xx][Pp]%s+([^%)]+)%)", "(%1)")
+  s = string.gsub(s, "%(%s*[Rr][Xx][Pp]%s+([^%)]+)%)", "(%1)")
+  s = string.gsub(s, "%s*%(%s*[Rr][Ee][Ss][Tt][Ee][Dd][Xx][Pp]%s*%)", "")
+  s = string.gsub(s, "%s*%(%s*[Rr][Xx][Pp]%s*%)", "")
+  s = string.gsub(s, "%s*%[%s*[Rr][Ee][Ss][Tt][Ee][Dd][Xx][Pp]%s*%]", "")
+  s = string.gsub(s, "%s*%[%s*[Rr][Xx][Pp]%s*%]", "")
+  local function sustituirPalabra(cadena, patron, reemplazo)
+    local previo
+    repeat
+      previo = cadena
+      cadena = string.sub(string.gsub(" " .. cadena .. " ", "([^%w_])" .. patron .. "([^%w_])", function(antes, despues)
+        return antes .. reemplazo .. despues
+      end), 2, -2)
+    until cadena == previo
+    return cadena
+  end
+  s = sustituirPalabra(s, "[Rr][Ee][Ss][Tt][Ee][Dd][Xx][Pp]%s+[Ff][Oo][Rr][Ee][Vv][Ee][Rr]", "SnetForever")
+  s = sustituirPalabra(s, "[Rr][Xx][Pp]%s+[Ff][Oo][Rr][Ee][Vv][Ee][Rr]", "SnetForever")
+  s = sustituirPalabra(s, "[Rr][Ee][Ss][Tt][Ee][Dd][Xx][Pp]", "")
+  s = sustituirPalabra(s, "[Rr][Xx][Pp]", "")
+  s = string.gsub(s, "%s+", " ")
+  s = string.gsub(s, "^%s+", "")
+  s = string.gsub(s, "%s+$", "")
+  while true do
+    local antes = s
+    s = string.gsub(s, "^·%s*", "")
+    s = string.gsub(s, "%s*·$", "")
+    s = string.gsub(s, "^[%-:]+%s*", "")
+    s = string.gsub(s, "%s*[%-:]+$", "")
+    if s == antes then
+      break
+    end
+  end
+  if s == "" then
+    return "SnetForever"
+  end
+  return s
+end
+
 function Guias.titulo(clave, pj)
   local guia = Datos.guia(clave)
   if not guia then
@@ -131,10 +176,10 @@ function Guias.titulo(clave, pj)
       return SNF.L.t("TITULO_MAZMORRA", zona)
     end
     -- Sin nombre de zona ni en el juego ni en los datos: el título de la propia guía.
-    return SNF.L.de(guia.titulo) or guia.nombre
+    return Guias.limpiarMarcaExterna(SNF.L.de(guia.titulo) or guia.nombre)
   end
   local v = variante(guia, pj or Personaje.actual()) or guia
-  return SNF.L.de(v.titulo or guia.titulo) or guia.nombre
+  return Guias.limpiarMarcaExterna(SNF.L.de(v.titulo or guia.titulo) or guia.nombre)
 end
 
 -- Lote D (D3, visto en el juego el 10-nov): el nombre que se ENSEÑA de un grupo del selector. El grupo es la clave interna (la
@@ -143,22 +188,29 @@ end
 -- dos idiomas en NOMBRES_GRUPO; uno que no esté se traduce palabra a palabra (PALABRAS) y pierde el «(EN)», que solo
 -- decía en qué idioma se escribió la ruta.
 local NOMBRES_GRUPO = {
-  ["RestedXP Forever Guide (A)"] = {es = "RestedXP Forever (Alianza)", en = "RestedXP Forever (Alliance)"},
-  ["RestedXP Forever Guide (H)"] = {es = "RestedXP Forever (Horda)", en = "RestedXP Forever (Horde)"},
+  ["RestedXP Forever Guide (A)"] = {es = "SnetForever (Alianza)", en = "SnetForever (Alliance)"},
+  ["RestedXP Forever Guide (H)"] = {es = "SnetForever (Horda)", en = "SnetForever (Horde)"},
   ["RestedXP Forever Dungeon Guide (A)"] = {
-    es = "RestedXP Forever con mazmorras (Alianza)", en = "RestedXP Forever with dungeons (Alliance)",
+    es = "SnetForever con mazmorras (Alianza)", en = "SnetForever with dungeons (Alliance)",
   },
   ["RestedXP Forever Dungeon Guide (H)"] = {
-    es = "RestedXP Forever con mazmorras (Horda)", en = "RestedXP Forever with dungeons (Horde)",
+    es = "SnetForever con mazmorras (Horda)", en = "SnetForever with dungeons (Horde)",
   },
-  ["RestedXP ADV AoE Alliance Mage"] = {es = "RestedXP Mago AoE avanzado (Alianza)", en = "RestedXP ADV AoE Mage (Alliance)"},
-  ["RestedXP Alliance Mage"] = {es = "RestedXP Mago (Alianza)", en = "RestedXP Mage (Alliance)"},
-  ["RestedXP Horde Mage AoE"] = {es = "RestedXP Mago AoE (Horda)", en = "RestedXP Mage AoE (Horde)"},
+  ["RestedXP ADV AoE Alliance Mage"] = {es = "SnetForever Mago AoE avanzado (Alianza)", en = "SnetForever ADV AoE Mage (Alliance)"},
+  ["RestedXP Alliance Mage"] = {es = "SnetForever Mago (Alianza)", en = "SnetForever Mage (Alliance)"},
+  ["RestedXP Horde Mage AoE"] = {es = "SnetForever Mago AoE (Horda)", en = "SnetForever Mage AoE (Horde)"},
+  ["RXP Forever Dungeon Quests (A)"] = {es = "Misiones de mazmorra (Alianza)", en = "Dungeon quests (Alliance)"},
+  ["RestedXP Forever Dungeon Quests (A)"] = {es = "Misiones de mazmorra (Alianza)", en = "Dungeon quests (Alliance)"},
+  ["RestedXP Forever Dungeon Quests (H)"] = {es = "Misiones de mazmorra (Horda)", en = "Dungeon quests (Horde)"},
+  ["RestedXP Riverglades (A)"] = {es = "Riverglades (Alianza)", en = "Riverglades (Alliance)"},
+  ["RestedXP Riverglades (H)"] = {es = "Riverglades (Horda)", en = "Riverglades (Horde)"},
   ["Skyrim Horde Mage AoE (EN)"] = {es = "Skyrim Mago AoE (Horda)", en = "Skyrim Mage AoE (Horde)"},
   ["Skyrim Alliance Mage (EN)"] = {es = "Skyrim Mago (Alianza)", en = "Skyrim Mage (Alliance)"},
   ["Skyrim ADV AoE Alliance Mage (EN)"] = {es = "Skyrim Mago AoE avanzado (Alianza)", en = "Skyrim ADV AoE Mage (Alliance)"},
   ["Mis guías"] = {es = "Mis guías", en = "My guides"}, -- motor/misguias.lua
 }
+
+local PREFIJOS_IMPORTADAS = {"Mis guías RXP · ", "Mis guías · "}
 
 -- Palabra a palabra (para los grupos que no están en NOMBRES_GRUPO): {patrón, inglés, español}. Las siglas «(H)» y «(A)»
 -- se quedan como están: valen en los dos idiomas.
@@ -179,7 +231,16 @@ function Guias.tituloGrupo(grupo)
   if propio then
     return propio[idioma] or propio.en
   end
+  for _, prefijo in ipairs(PREFIJOS_IMPORTADAS) do
+    if string.sub(grupo, 1, #prefijo) == prefijo then
+      local resto = string.sub(grupo, #prefijo + 1)
+      local etiqueta = idioma == "es" and "Mis guías" or "My guides"
+      local traducido = Guias.tituloGrupo(resto)
+      return traducido ~= "" and (etiqueta .. " · " .. traducido) or etiqueta
+    end
+  end
   local texto = string.gsub(grupo, "%s*%(EN%)", "")
+  texto = Guias.limpiarMarcaExterna(texto)
   for _, p in ipairs(PALABRAS) do
     -- Solo palabras enteras: ni dentro de otra palabra ni pegadas a letras.
     texto = string.gsub(" " .. texto .. " ", "([^%w])" .. p[1] .. "([^%w])", function(antes, despues)

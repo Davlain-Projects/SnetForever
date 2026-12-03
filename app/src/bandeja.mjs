@@ -1,23 +1,24 @@
-// Bandeja del sistema (tarea 20): lanza el ayudante de PowerShell (ayudantes/bandeja.ps1), que solo es el icono y su menú,
-// y habla con él por líneas JSON (ver la cabecera del .ps1). Si el ayudante muere solo, se vuelve a lanzar y se le repite lo
-// último que se le dijo. Aquí no se escribe ningún archivo.
+// Bandeja del sistema y ventana de ajustes (tarea 20): lanza el ayudante de PowerShell (ayudantes/bandeja.ps1,
+// que carga ayudantes/ventana.ps1 en el mismo hilo STA de WinForms), y habla con él por líneas JSON.
+// Si el ayudante muere solo, se vuelve a lanzar y se le repite lo último que se le dijo. Aquí no se escribe ningún archivo.
 //
 // lanzarBandeja({script?, alMenu?, textos?, lanzar?, powershell?, esperas?, esperaSalida?})
 // (tras 5 fallos seguidos, un intento por minuto: `esperaLarga`)
 //   -> {estado(texto, icono = 'ok', {lineas = [], tooltip}), globo(titulo, texto), motor(valor),
-//       entradas({actualizacion, avisos, version}), inicio(activo), cerebro({visible, valor}), parar() -> Promise}
-//   alMenu(accion, valor): 'comprobar' | 'registro' | 'carpeta' | 'salir' | 'motor' (con valor 'auto' | 'claude' | 'codex')
-//     y, desde la fase 5 (F5 y F5-3), 'actualizar' | 'avisos' (la issue de GitHub) | 'avisos_archivo' | 'avisos_copiar'
-//     y, de la biblioteca de guías, 'guias' (abrir la carpeta) | 'enlace' (añadir el del portapapeles) | 'enlaces' (actualizarlos)
-//     y, del puente con TATI (S8), 'cerebro' (con valor 'snetforever' | 'tati') | 'complemento_tati'
-//   inicio(activo): la marca de «Arrancar con Windows» (comercio, Task 8), la línea {"t":"inicio","valor":true|false}
-//     (se repite al relanzar); su acción del menú es 'inicio' (la app decide si lo pone o lo quita)
-//   cerebro({visible, valor}): S8, el submenú «Cerebro» y «Preparar el complemento para TATI», la línea
-//     {"t":"cerebro","visible":true|false,"valor":"snetforever|tati"} (se repite al relanzar). Solo con el puente
-//     activo la app la manda con visible true; sin ella, el ayudante los deja ocultos
-//   entradas: la línea F5 `{"t":"entradas","actualizacion":"<texto>","avisos":N,"version":"0.5.0"}` (se repite al relanzar)
-//   textos: las entradas del menú (de textos.mjs), que el ayudante recibe en -Textos
-//   parar(): le manda `salir` (así quita el icono y no deja un fantasma), espera a que termine y, si no sale en
+//       entradas({actualizacion, avisos, version}), inicio(activo), textos(menu), ui(datos),
+//       actualizar(datos), abrirVentana(), parar() -> Promise}
+//   alMenu(accion, valor):
+//     - Menú de la bandeja: 'abrir_ventana' | 'comprobar' | 'registro' | 'carpeta' | 'salir'
+//       | 'motor' (con valor 'auto' | 'agy' | 't3' | 'claude' | 'codex')
+//       | 'actualizar' | 'avisos' | 'avisos_archivo' | 'avisos_copiar' | 'inicio'
+//       | 'guias' | 'enlace' | 'enlaces'
+//     - Ventana de ajustes: 'cambiar_idioma' | 'elegir_motor' | 'probar_ia_ventana' | 'vincular_t3'
+//       | 'guardar_config_motores' | 'cambiar_inicio' | 'cambiar_auto_actualizar'
+//       | 'abrir_datos' | 'abrir_guias' | 'abrir_registro' | 'buscar_actualizaciones'
+//   textos(menu): actualiza en vivo los textos del menú de la bandeja (y los recuerda al relanzar)
+//   ui(datos) / actualizar(datos): envía el estado completo y textos localizados a la ventana de ajustes
+//   abrirVentana(): abre y enfoca la ventana de ajustes
+//   parar(): le manda `salir` (quita el icono y cierra la ventana), espera a que termine y, si no sale en
 //            `esperaSalida` ms, lo mata por su PID (nunca por nombre)
 // abrirRuta(ruta): abre una carpeta (o enseña un archivo) con el Explorador de Windows.
 import { spawn } from 'node:child_process';
@@ -27,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { POWERSHELL } from './captura.mjs';
 import { log } from './registro.mjs';
 export const SCRIPT_BANDEJA = join(dirname(fileURLToPath(import.meta.url)), '..', 'ayudantes', 'bandeja.ps1');
+export const SCRIPT_VENTANA = join(dirname(fileURLToPath(import.meta.url)), '..', 'ayudantes', 'ventana.ps1');
 export const TOOLTIP_MAX = 63; // el límite de Windows para el texto del icono
 export const ESPERAS_RELANZAR = [2000, 5000, 10_000];
 export const FALLOS_MAX = 5; // relanzamientos fallidos seguidos antes de pasar a la espera larga
@@ -34,8 +36,15 @@ export const ESPERA_LARGA = 60_000; // como la captura: tras FALLOS_MAX fallos s
 export const VIDA_ESTABLE = 60_000; // si vivió tanto, la cuenta de fallos vuelve a empezar
 export const ESPERA_SALIDA = 1500;
 const LINEA_MAX = 64 * 1024;
-const ACCIONES = new Set(['comprobar', 'registro', 'carpeta', 'salir', 'motor', 'actualizar', 'avisos', 'avisos_archivo', 'avisos_copiar', 'inicio',
-    'guias', 'enlace', 'enlaces', 'cerebro', 'complemento_tati']);
+const ACCIONES = new Set([
+    'abrir_ventana', 'comprobar', 'registro', 'carpeta', 'salir', 'motor',
+    'actualizar', 'avisos', 'avisos_archivo', 'avisos_copiar', 'inicio',
+    'guias', 'enlace', 'enlaces',
+    'cambiar_idioma', 'elegir_motor', 'probar_ia_ventana', 'vincular_t3',
+    'guardar_config_motores', 'cambiar_inicio', 'cambiar_auto_actualizar',
+    'abrir_datos', 'abrir_guias', 'abrir_registro', 'buscar_actualizaciones',
+]);
+const ACCIONES_OBJETO = new Set(['vincular_t3', 'guardar_config_motores']);
 /** El texto en una sola línea y de como mucho `max` caracteres (con «…» al final si se recorta). */
 export function recortar(texto, max) {
     const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
@@ -51,8 +60,8 @@ export function lanzarBandeja({ script = SCRIPT_BANDEJA, alMenu = (() => { }), t
     let ultimoMotor = null;
     let ultimasEntradas = null;
     let ultimoInicio = null;
-    let ultimoCerebro = null;
-    const textosB64 = Buffer.from(JSON.stringify(textos), 'utf8').toString('base64');
+    let ultimoUi = null;
+    let textosActuales = textos;
     function enviar(mensaje) {
         if (!hijo)
             return;
@@ -71,10 +80,17 @@ export function lanzarBandeja({ script = SCRIPT_BANDEJA, alMenu = (() => { }), t
         catch {
             return;
         }
-        if (!m || m.t !== 'menu' || !ACCIONES.has(m.accion))
+        if (!m || (m.t !== 'menu' && m.t !== 'ui') || !ACCIONES.has(m.accion))
             return;
+        let valor;
+        if (typeof m.valor === 'string' || typeof m.valor === 'boolean') {
+            valor = m.valor;
+        }
+        else if (ACCIONES_OBJETO.has(m.accion)) {
+            valor = m;
+        }
         try {
-            alMenu(m.accion, typeof m.valor === 'string' ? m.valor : undefined);
+            alMenu(m.accion, valor);
         }
         catch (e) {
             log('error', `bandeja: fallo al atender «${m.accion}» (${e?.code || e?.name || 'Error'})`);
@@ -93,6 +109,7 @@ export function lanzarBandeja({ script = SCRIPT_BANDEJA, alMenu = (() => { }), t
         temporizador = null;
         if (parado)
             return;
+        const textosB64 = Buffer.from(JSON.stringify(textosActuales), 'utf8').toString('base64');
         const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', script, '-PadrePid', String(process.pid), '-Textos', textosB64];
         const desde = Date.now();
         let h;
@@ -141,10 +158,14 @@ export function lanzarBandeja({ script = SCRIPT_BANDEJA, alMenu = (() => { }), t
             enviar(ultimasEntradas);
         if (ultimoInicio)
             enviar(ultimoInicio);
-        if (ultimoCerebro)
-            enviar(ultimoCerebro);
+        if (ultimoUi)
+            enviar(ultimoUi);
     }
     arrancar();
+    const enviarUi = (datos) => {
+        ultimoUi = { t: 'ui', datos };
+        enviar(ultimoUi);
+    };
     return {
         estado(texto, icono = 'ok', { lineas = [], tooltip } = {}) {
             ultimoEstado = {
@@ -176,9 +197,16 @@ export function lanzarBandeja({ script = SCRIPT_BANDEJA, alMenu = (() => { }), t
             ultimoInicio = { t: 'inicio', valor: activo === true };
             enviar(ultimoInicio);
         },
-        cerebro({ visible = false, valor = 'snetforever' } = {}) {
-            ultimoCerebro = { t: 'cerebro', visible: visible === true, valor: valor === 'tati' ? 'tati' : 'snetforever' };
-            enviar(ultimoCerebro);
+        textos(menu) {
+            if (!menu || typeof menu !== 'object')
+                return;
+            textosActuales = menu;
+            enviar({ t: 'textos', menu });
+        },
+        ui: enviarUi,
+        actualizar: enviarUi,
+        abrirVentana() {
+            enviar({ t: 'abrir_ventana' });
         },
         parar() {
             if (finParar)

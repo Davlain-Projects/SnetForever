@@ -10,7 +10,7 @@ import { crearPaquete } from './rxp/paquete.js';
 const RAIZ_REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const CARPETA_GUIAS = 'Guides/forever';
 const PREFIJO = 'RXP\\';
-const GRUPO = 'Mis guías RXP · ';
+const GRUPO = 'Mis guías · ';
 
 function fuentesDe(origen) {
   const carpeta = join(origen, CARPETA_GUIAS);
@@ -144,20 +144,20 @@ function leeme(paquete, elegidas, sinResolver) {
   const n = partes.length;
   const partesTexto = n === 1 ? 'la parte' : `las ${n} partes`;
   const lineas = [
-    'PAQUETE DE GUÍAS RXP PARA IMPORTAR DESDE EL JUEGO',
-    '=================================================',
+    'PAQUETE DE GUÍAS PARA IMPORTAR DESDE EL JUEGO',
+    '=============================================',
     '',
     `Paquete ${id} · ${n} ${n === 1 ? 'parte' : 'partes'} · ${resumen.guias} guías · ${resumen.pasos} pasos · suma ${suma}`,
     '',
     'Es para tu uso personal: no lo compartas. No hace falta cerrar el juego ni instalar nada.',
     '',
-    '1. En la ventana de SnetForever abre el selector de guías y pulsa «Mis guías: importar de RestedXP…».',
+    '1. En la ventana de SnetForever abre el selector de guías y pulsa «Mis guías: importar paquete…».',
     '   También puedes escribir /snet importar.',
     '2. Abre una parte con el Bloc de notas y pulsa Ctrl+A y Ctrl+C. En el juego, haz clic en el cuadro de la',
     '   ventana y pulsa Ctrl+V. Repite con cada parte, en cualquier orden.',
     `3. Con ${partesTexto}, la ventana comprueba el paquete. Debe decir «Paquete ${id}», ${resumen.guias} guías`,
     `   y ${resumen.pasos} pasos. Si algo no cuadra, no se importa nada y la ventana dice qué falla.`,
-    '4. Pulsa Importar. Las guías salen en el selector, en los grupos «Mis guías RXP · …».',
+    '4. Pulsa Importar. Las guías salen en el selector, en los grupos «Mis guías · …».',
     '   Si ya tenías esas guías, se sustituyen y conservas el progreso de los pasos que siguen igual.',
     '',
     'Partes:',

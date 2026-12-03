@@ -21,7 +21,7 @@ import { abrirUrl, abrirCarpeta, copiarAlPortapapeles } from '../src/navegador.m
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const RAIZ_FIXTURE = join(AQUI, 'fixtures'); // contiene wtf\Account\<cuenta>\SavedVariables\SnetForever.lua
-const REPO = 'alvarezalain262-create/SnetForever';
+const REPO = 'Davlain-Projects/SnetForever';
 const PREFIJO = `https://github.com/${REPO}/issues/new?title=`;
 const nadie = () => {};
 

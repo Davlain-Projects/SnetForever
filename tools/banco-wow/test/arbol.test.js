@@ -495,3 +495,186 @@ test('cuantosPorGrupo cuenta los objetos de cada grupo, sin índice y con él, s
   assert.deepEqual(m.lua(`${A}.cuantosPorGrupo()`), { A: 2, [`A${S}B`]: 2, C: 0, D: 0 });
   sinErrores(m);
 });
+
+test('limpiarNombreExterno y limpiarRutaExterna quitan TSM / TradeSkillMaster y dejan intacto lo demás', () => {
+  const m = nuevaMaquina();
+  const casosNombre = [
+    ['GogoTSM Forever', 'Gogo Forever'],
+    ['TSM - Materials', 'Materials'],
+    ['TSM_Herbs', 'Herbs'],
+    ['My_TSM_Group', 'My_Group'],
+    ['My - TSM - Group', 'My - Group'],
+    ['Materials - TSM', 'Materials'],
+    ['TSM', 'SnetForever'],
+    ['TradeSkillMaster', 'SnetForever'],
+    ['tradeskillmaster', 'SnetForever'],
+    ['_roto TSM', 'SnetForever'],
+    ['TSM - ', 'SnetForever'],
+    ['Classic Gospodarka', 'Classic Gospodarka'],
+    ['01_Materialy', '01_Materialy'],
+    ['Tkaniny', 'Tkaniny'],
+    ['Hierbas', 'Hierbas'],
+    ['', ''],
+  ];
+  for (const [entrada, esperado] of casosNombre) {
+    assert.equal(m.lua(`${A}.limpiarNombreExterno(${q(entrada)})`), esperado, entrada);
+  }
+  const casosRuta = [
+    [`GogoTSM Forever${S}Bank${S}Openable`, `Gogo Forever${S}Bank${S}Openable`],
+    [`TSM${S}TSM_Herbs${S}TradeSkillMaster`, `SnetForever${S}Herbs${S}SnetForever`],
+    ['TSM', 'SnetForever'],
+    ['', ''],
+    [`Classic Gospodarka${S}01_Materialy${S}Tkaniny`, `Classic Gospodarka${S}01_Materialy${S}Tkaniny`],
+  ];
+  for (const [entrada, esperado] of casosRuta) {
+    assert.equal(m.lua(`${A}.limpiarRutaExterna(${q(entrada)})`), esperado, entrada);
+  }
+  sinErrores(m);
+});
+
+test('gruposSubasta sigue a su grupo en renombrar, mover, borrar y recuperar sin crearse si no hay nada elegido', () => {
+  const m = nuevaMaquina();
+  m.lua(`${A}.crear("", "SinElegir")`);
+  assert.equal(m.lua(`${A}.renombrar("SinElegir", "Tampoco")`), 'Tampoco');
+  assert.equal(m.lua(`${A}.crear("", "Caja")`), 'Caja');
+  assert.equal(m.lua(`${A}.mover("Tampoco", "Caja")`), `Caja${S}Tampoco`);
+  assert.equal(m.lua(`${A}.borrar(${q(`Caja${S}Tampoco`)})`), true);
+  assert.equal(m.lua(`${A}.recuperar(${q(`Caja${S}Tampoco`)})`), true);
+  assert.equal(m.lua('SnetForeverCuenta.comercio.gruposSubasta'), undefined, 'no se crea gruposSubasta sin selección');
+
+  m.lua(`${A}.crear("", "Hierbas"); ${A}.crear("Hierbas", "Raras")`);
+  m.lua(`SnetForeverCuenta.comercio.gruposSubasta = {Hierbas = true, [${q(`Hierbas${S}Raras`)}] = true}`);
+  assert.equal(m.lua(`${A}.renombrar("Hierbas", "Plantas")`), 'Plantas');
+  assert.deepEqual(m.lua('SnetForeverCuenta.comercio.gruposSubasta'), { Plantas: true, [`Plantas${S}Raras`]: true });
+
+  assert.equal(m.lua(`${A}.mover("Plantas", "Caja")`), `Caja${S}Plantas`);
+  assert.deepEqual(m.lua('SnetForeverCuenta.comercio.gruposSubasta'), {
+    [`Caja${S}Plantas`]: true,
+    [`Caja${S}Plantas${S}Raras`]: true,
+  });
+
+  assert.equal(m.lua(`${A}.borrar(${q(`Caja${S}Plantas`)})`), true);
+  assert.equal(m.lua('next(SnetForeverCuenta.comercio.gruposSubasta) == nil'), true);
+  const entrada = m.lua('SnetForeverCuenta.comercio.v2._papelera[#SnetForeverCuenta.comercio.v2._papelera]');
+  assert.deepEqual(entrada.subasta, { [`Caja${S}Plantas`]: true, [`Caja${S}Plantas${S}Raras`]: true });
+
+  // Un grupo nuevo con el mismo nombre no hereda la selección; recuperar la restaura bajo el nombre libre.
+  assert.equal(m.lua(`${A}.crear("Caja", "Plantas")`), `Caja${S}Plantas`);
+  assert.equal(m.lua(`SnetForeverCuenta.comercio.gruposSubasta[${q(`Caja${S}Plantas`)}]`), undefined);
+  assert.deepEqual(m.lua(`{${A}.recuperar(${q(`Caja${S}Plantas`)})}`), [true, `Caja${S}Plantas 2`]);
+  assert.deepEqual(m.lua('SnetForeverCuenta.comercio.gruposSubasta'), {
+    [`Caja${S}Plantas 2`]: true,
+    [`Caja${S}Plantas 2${S}Raras`]: true,
+  });
+  sinErrores(m);
+});
+
+test('migración única en preparar(): limpia nombres TSM en grupos, objetos, ops, reglas, compra, subasta y auctionScans con fusión segura', () => {
+  const guardado = {
+    SnetForeverCuenta: {
+      esquema: 1,
+      comercio: {
+        reglas: {
+          [`propio:GogoTSM Forever${S}Bank`]: { compraPct: 75 },
+          'propio:TSM_Herbs': { compraPct: 50 },
+          'propio:Herbs': { compraPct: 80 },
+        },
+        gruposCompra: { [`GogoTSM Forever${S}Bank${S}Openable`]: true, TSM_Herbs: true },
+        gruposSubasta: { TSM: true, [`GogoTSM Forever${S}Bank`]: true },
+        auctionScans: {
+          recent: [
+            { id: `post\x01GogoTSM Forever${S}Bank`, mode: 'post', routes: [`GogoTSM Forever${S}Bank`] },
+            { id: 'post\x01TSM\x01TradeSkillMaster', mode: 'post', routes: ['TSM', 'TradeSkillMaster'] },
+          ],
+          favorites: [
+            { id: 'cancel\x01TSM_Herbs', mode: 'cancel', routes: ['TSM_Herbs'] },
+          ],
+        },
+        v2: {
+          grupos: {
+            [`GogoTSM Forever${S}Bank${S}Openable`]: true, // padres implícitos
+            TSM: true,
+            TradeSkillMaster: true,
+            TSM_Herbs: true,
+            Herbs: true,
+            'Classic Gospodarka': true,
+          },
+          objetos: {
+            'i:1': `GogoTSM Forever${S}Bank${S}Openable`,
+            'i:2': 'TSM',
+            'i:3': 'TradeSkillMaster',
+            'i:4': 'TSM_Herbs',
+            'i:5': 'Herbs',
+            'i:6': 'Classic Gospodarka',
+          },
+          gruposOps: {
+            TSM_Herbs: { subasta: ['OpVieja'], compras: ['OpCompras'] },
+            Herbs: { subasta: ['OpTuya'] },
+            TSM: { subasta: ['OpTSM'] },
+            TradeSkillMaster: { subasta: ['OpOtra'], correo: ['OpCorreo'] },
+          },
+          operaciones: {},
+          fuentes: {},
+        },
+      },
+    },
+  };
+  let m = nuevaMaquina({ guardado });
+  m.lua(`${A}.preparar()`);
+
+  assert.equal(m.lua('SnetForeverCuenta.comercio.v2._sinNombresTSM'), 1);
+  const archivo = m.lua('SnetForeverCuenta.comercio.v2._antesNombresTSM');
+  assert.equal(typeof archivo.cuando, 'number');
+  assert.equal(archivo.rutas[`GogoTSM Forever${S}Bank${S}Openable`], `Gogo Forever${S}Bank${S}Openable`);
+  assert.equal(archivo.rutas['TSM'], 'SnetForever');
+  assert.equal(archivo.rutas['TradeSkillMaster'], 'SnetForever');
+  assert.equal(archivo.rutas['TSM_Herbs'], 'Herbs');
+
+  // Padres faltantes añadidos y grupos limpios.
+  const v2 = m.lua('SnetForeverCuenta.comercio.v2');
+  assert.equal(v2.grupos['Gogo Forever'], true);
+  assert.equal(v2.grupos[`Gogo Forever${S}Bank`], true);
+  assert.equal(v2.grupos[`Gogo Forever${S}Bank${S}Openable`], true);
+  assert.equal(v2.grupos['SnetForever'], true);
+  assert.equal(v2.grupos['Herbs'], true);
+  assert.equal(v2.grupos['Classic Gospodarka'], true);
+  assert.equal(v2.grupos['TSM'], undefined);
+  assert.equal(v2.grupos['TradeSkillMaster'], undefined);
+  assert.equal(v2.grupos['TSM_Herbs'], undefined);
+
+  // Objetos fusionados en destino sin pérdida.
+  assert.equal(m.lua(`${A}.objeto("i:1")`), `Gogo Forever${S}Bank${S}Openable`);
+  assert.equal(m.lua(`${A}.objeto("i:2")`), 'SnetForever');
+  assert.equal(m.lua(`${A}.objeto("i:3")`), 'SnetForever');
+  assert.deepEqual(m.lua(`${A}.objetos("SnetForever")`), ['i:2', 'i:3']);
+  assert.deepEqual(m.lua(`${A}.objetos("Herbs")`), ['i:4', 'i:5']);
+  assert.equal(m.lua(`${A}.objeto("i:6")`), 'Classic Gospodarka');
+
+  // gruposOps: el destino conserva sus overrides propios y solo hereda los tipos que no tenía.
+  assert.deepEqual(v2.gruposOps['Herbs'], { subasta: ['OpTuya'], compras: ['OpCompras'] });
+  assert.deepEqual(v2.gruposOps['SnetForever'], { subasta: ['OpTSM'], correo: ['OpCorreo'] });
+  assert.equal(v2.gruposOps['TSM_Herbs'], undefined);
+  assert.equal(v2.gruposOps['TSM'], undefined);
+
+  // Reglas, gruposCompra, gruposSubasta y auctionScans.
+  const c = m.lua('SnetForeverCuenta.comercio');
+  assert.deepEqual(c.reglas[`propio:Gogo Forever${S}Bank`], { compraPct: 75 });
+  assert.deepEqual(c.reglas['propio:Herbs'], { compraPct: 80 }, 'la regla existente del destino se conserva');
+  assert.equal(c.reglas['propio:TSM_Herbs'], undefined);
+  assert.deepEqual(c.gruposCompra, { [`Gogo Forever${S}Bank${S}Openable`]: true, Herbs: true });
+  assert.deepEqual(c.gruposSubasta, { SnetForever: true, [`Gogo Forever${S}Bank`]: true });
+  assert.deepEqual(c.auctionScans.recent, [
+    { id: `post\x01Gogo Forever${S}Bank`, mode: 'post', routes: [`Gogo Forever${S}Bank`] },
+    { id: 'post\x01SnetForever', mode: 'post', routes: ['SnetForever'] },
+  ]);
+  assert.deepEqual(c.auctionScans.favorites, [
+    { id: 'cancel\x01Herbs', mode: 'cancel', routes: ['Herbs'] },
+  ]);
+
+  // Idempotente: tras recargar, un grupo nuevo creado a mano como «TSM» no se vuelve a renombrar.
+  m.lua(`${A}.crear("", "TSM")`);
+  m = m.recargar();
+  m.lua(`${A}.preparar()`);
+  assert.equal(m.lua(`${A}.existe("TSM")`), true);
+  sinErrores(m);
+});

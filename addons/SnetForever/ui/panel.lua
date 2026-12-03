@@ -327,10 +327,10 @@ local function deslizador(s, clave, textoClave)
   return d
 end
 
-local function selector(s, clave, textoClave, opciones, alElegir)
+local function selector(s, clave, textoClave, opciones, alElegir, ancho)
   local sel = UI.selector(s, texto(textoClave), opciones, function()
     return Ajustes.get(clave)
-  end, alElegir, true)
+  end, alElegir, true, ancho)
   controles[clave] = sel
   todos[#todos + 1] = sel
   selectores[#selectores + 1] = sel
@@ -341,7 +341,11 @@ end
 -- Lo que enseña «Pasos saltados» de una guía: su título o, si ya no está, su clave.
 local function tituloDeGuia(clave)
   local titulo = datosListos() and Guias.titulo(clave) or nil
-  return titulo or tostring(clave)
+  if titulo then
+    return titulo
+  end
+  local textoClave = string.gsub(tostring(clave), "^RXP\\", "")
+  return Guias.limpiarMarcaExterna and Guias.limpiarMarcaExterna(textoClave) or textoClave
 end
 
 local function claveActual()
@@ -760,20 +764,13 @@ end
 -- antes que el panel).
 local function construirIA()
   local s = nuevaSeccion("ia")
-  local opciones = {}
-  for _, valor in ipairs(Ajustes.OPCIONES["ia.modelo"]) do
-    opciones[#opciones + 1] = {valor = valor, texto = function()
-      return SNF.Chat.textoModelo(valor)
-    end}
-  end
-  selector(s, "ia.modelo", "PANEL_IA_MODELO", opciones, function(valor)
-    for _, permitido in ipairs(Ajustes.OPCIONES["ia.modelo"]) do
-      if permitido == valor then
-        Ajustes.set("ia.modelo", valor)
-        return
-      end
+  selector(s, "ia.modelo", "PANEL_IA_MODELO", function()
+    return SNF.Chat.opcionesModelo()
+  end, function(valor)
+    if Ajustes.modeloIaValido(valor) then
+      Ajustes.set("ia.modelo", valor)
     end
-  end)
+  end, 250)
   casilla(s, "ia.inventario", "PANEL_IA_INVENTARIO")
   local ia = marcos.ia
   ia.motor = optionText(s, TAMANOS.lista)
@@ -1339,10 +1336,11 @@ end)
 SNF.escuchar("SNF_PASOS_CAMBIADOS", repintar)
 SNF.escuchar("SNF_GUIA_CARGADA", repintar)
 SNF.escuchar("SNF_AVISO", repintar)
--- «Chat con la IA»: el estado de la app, el de la IA y el motor llegan con los timbres y el buzón.
+-- «Chat con la IA»: el estado de la app, el de la IA, los modelos y el motor llegan con los timbres y el buzón.
 SNF.escuchar("SNF_IA_APP", repintar)
 SNF.escuchar("SNF_IA_TIMBRE", repintar)
 SNF.escuchar("SNF_IA_REGISTRO", repintar)
+SNF.escuchar("SNF_IA_CABECERA", repintar)
 
 local function ayuda()
   print(L.t("AYUDA_TITULO"))

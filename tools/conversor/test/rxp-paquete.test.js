@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { adler32, aLuaAscii, crearPaquete } from '../src/rxp/paquete.js';
 
 const guia = (clave, pasos = 1) => ({
-  clave, grupo: 'Mis guías RXP · Prueba', nombre: clave.split('\\').pop(), niveles: [1, 2], siguientes: [],
+  clave, grupo: 'Mis guías · Prueba', nombre: clave.split('\\').pop(), niveles: [1, 2], siguientes: [],
   pasos: Array.from({ length: pasos }, (_, i) => ({ id: `p${i}`, n: i + 1, elementos: [{ t: 'manual', texto: { en: 'a|b ñ' } }] })),
 });
 

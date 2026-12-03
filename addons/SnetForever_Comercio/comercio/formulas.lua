@@ -27,12 +27,13 @@
 -- los valores diarios de hasta 30 días de la misma casa; se elige a mano, ninguna traducción lo pone; sin valor si la app no
 -- lo da, con la razón en Precios.historico, y siempre sin valor para una variante «i:1234:…» o una mascota, porque la app
 -- solo tiene el objeto base), snfcostemedio() (fase 2: el coste medio de las unidades que tienes según tus compras,
--- Contabilidad.costeMedio; se elige a mano, ninguna traducción lo pone, smartavgbuy sigue sin fuente; sin valor con la razón
--- en Contabilidad.costeMedio y siempre para una variante o una mascota), snfregional() (el precio regional de la app,
--- Precios.regional: la media de mercado de las casas de toda la región, como DBRegionMarketAvg de TSM, al que traduce;
--- sin valor si la app no lo da y siempre para una variante o una mascota), vendorsell (el
--- precio de venta a vendedor del juego), vendorbuy (last observed merchant unit cost), crafting (sin
--- valor en la parte 1) y las fuentes propias del jugador (SnetForeverCuenta.comercio.v2.fuentes[nombre] = texto).
+-- Contabilidad.costeMedio, al que traduce SmartAvgBuy; sin valor con la razón en Contabilidad.costeMedio y siempre para
+-- una variante o una mascota), snfregional() (el precio regional de la app, Precios.regional: la media de mercado de las
+-- casas de toda la región, como DBRegionMarketAvg de TSM, al que traduce; sin valor si la app no lo da y siempre para una
+-- variante o una mascota), vendorsell (el precio de venta a vendedor del juego), vendorbuy (last observed merchant unit
+-- cost), crafting (observed recipe unit cost), itemquality / itemlevel / requiredlevel (calidad, nivel de objeto y nivel
+-- mínimo del cliente para objetos base o enlaces completos de objeto; sin valor para variantes «i:1234:…» o mascotas) y
+-- las fuentes propias del jugador (SnetForeverCuenta.comercio.v2.fuentes[nombre] = texto).
 --
 -- Formulas.compilar(texto) -> f | nil, error    f(item) -> cobre | nil [, error]. item: id de objeto o clave «i:1234».
 -- Formulas.valor(texto, item) -> cobre | nil [, error]   nil sin error es «sin valor».
@@ -50,9 +51,10 @@
 -- Formulas.quitarFuente(nombre) -> boolean      la borra (las fórmulas que la usen dirán que no existe).
 -- Formulas.traducir(texto, antes?) -> texto, cambios, desconocidas   pasa las fuentes de TSM a las nuestras (dbmarket ->
 --                                               snfmercado; dbregionmarketavg -> snfregional(); dbminbuyout -> snfminimo;
---                                               dbhistorical y dbregionhistorical -> snfhistorico); las demás desconocidas
---                                               quedan como estaban y se listan. Con `antes`, como se traducía antes del
---                                               precio regional (dbregionmarketavg -> snfmercado).
+--                                               dbhistorical y dbregionhistorical -> snfhistorico; smartavgbuy ->
+--                                               snfcostemedio()); las demás desconocidas quedan como estaban y se listan.
+--                                               Con `antes == true`, como antes del precio regional y de SmartAvgBuy; con
+--                                               `antes == "smartavgbuy"`, como antes de SmartAvgBuy.
 -- Formulas.mensaje(error) -> texto claro en el idioma del cliente (textos/es.lua y textos/en.lua, claves COMERCIO_FORMULA_*).
 -- Formulas.cobre(valor) -> cobre entero | nil   Task 22 (pendiente de la Task 14): las fórmulas calculan sin redondear (un
 --                                               porcentaje suelto vale 0,5 y una cantidad puede salir con decimales). Lo
@@ -79,6 +81,7 @@ local TRADUCCION = {
   dbmarket = "snfmercado", dbregionmarketavg = "snfregional()",
   dbminbuyout = "snfminimo",
   dbhistorical = "snfhistorico", dbregionhistorical = "snfhistorico",
+  smartavgbuy = "snfcostemedio()",
 }
 -- Funciones: {mínimo de argumentos, máximo (nil = sin tope)}.
 local FUNCIONES = {
@@ -119,12 +122,47 @@ local function idDe(item)
       return id
     end
   end
-  return type(item) == "number" and item or nil
+  if type(item) == "number" then
+    return item
+  end
+  if type(item) == "string" then
+    local id = tonumber(string.match(item, "|Hitem:(%d+)"))
+    if id and id > 0 then
+      return id
+    end
+  end
+  return nil
 end
 
 -- Fase 2: una clave con variante («i:8836::1:3») o una mascota («p:…») no es el objeto base que mide la app.
 local function esBase(clave)
   return clave == nil or type(clave) == "number" or (type(clave) == "string" and string.find(clave, "^i:%d+$") ~= nil)
+end
+
+local function esEnlaceObjeto(clave)
+  return type(clave) == "string" and string.find(clave, "|Hitem:", 1, true) ~= nil
+end
+
+local function propiedadObjeto(campo)
+  return function(id, clave)
+    local objetivo
+    if esBase(clave) then
+      objetivo = id
+    elseif esEnlaceObjeto(clave) then
+      objetivo = clave
+    else
+      return nil
+    end
+    if not objetivo then
+      return nil
+    end
+    local api = SNF.API
+    if not api or type(api.infoObjeto) ~= "function" then
+      return nil
+    end
+    local ok, info = pcall(api.infoObjeto, objetivo)
+    return ok and type(info) == "table" and numeroSeguro(info[campo]) or nil
+  end
 end
 
 local function deLaApp(id)
@@ -205,6 +243,9 @@ local FUENTES_BASE = {
     return SNF.MerchantPrices and SNF.MerchantPrices.value(id) or nil
   end,
   crafting = function(id) return SNF.RecipeCosts.unit(id) end,
+  itemquality = propiedadObjeto("ca"),
+  itemlevel = propiedadObjeto("nv"),
+  requiredlevel = propiedadObjeto("req"),
 }
 
 ---------------------------------------------------------------------------------------------------
@@ -1002,11 +1043,16 @@ function Formulas.valor(texto, item)
   return f(item)
 end
 
--- Formulas.traducir(texto, antes?): con `antes`, la traducción de las importaciones anteriores al precio regional
--- (dbregionmarketavg -> snfmercado), para reconocer una fórmula importada entonces.
+-- Formulas.traducir(texto, antes?): con `antes == true`, la traducción anterior al precio regional y a SmartAvgBuy
+-- (dbregionmarketavg -> snfmercado, sin smartavgbuy); con `antes == "smartavgbuy"`, la traducción justo anterior a
+-- SmartAvgBuy (dbregionmarketavg -> snfregional(), sin smartavgbuy).
 local TRADUCCION_ANTES = {}
+local TRADUCCION_SIN_SMARTAVGBUY = {}
 for k, v in pairs(TRADUCCION) do
-  TRADUCCION_ANTES[k] = v
+  if k ~= "smartavgbuy" then
+    TRADUCCION_ANTES[k] = v
+    TRADUCCION_SIN_SMARTAVGBUY[k] = v
+  end
 end
 TRADUCCION_ANTES.dbregionmarketavg = "snfmercado"
 
@@ -1014,7 +1060,12 @@ function Formulas.traducir(texto, antes)
   if type(texto) ~= "string" then
     return "", 0, {}
   end
-  local tabla = antes and TRADUCCION_ANTES or TRADUCCION
+  local tabla = TRADUCCION
+  if antes == "smartavgbuy" then
+    tabla = TRADUCCION_SIN_SMARTAVGBUY
+  elseif antes then
+    tabla = TRADUCCION_ANTES
+  end
   local cambios, desconocidas, vistas = 0, {}, {}
   local propias = Formulas.fuentes()
   local resultado = string.gsub(texto, "()%f[%w_]([%a_][%w_]*)()", function(desde, palabra, hasta)

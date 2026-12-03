@@ -357,8 +357,18 @@ local function hacerPuntos(datos, soloPines)
   return puntos
 end
 
+local function limpiarTitulo(t)
+  if type(t) ~= "string" then
+    return t
+  end
+  if SNF.Guias and SNF.Guias.limpiarMarcaExterna then
+    return SNF.Guias.limpiarMarcaExterna(t)
+  end
+  return t
+end
+
 local function tituloDe(t)
-  return type(t) == "string" and cortar(t, MAX_TITULO) or ""
+  return type(t) == "string" and cortar(limpiarTitulo(t), MAX_TITULO) or ""
 end
 
 local function olvidar()
@@ -1167,8 +1177,8 @@ local function validarGuia(g)
   elseif type(g.titulo) == "string" then
     titulo.es = texto(g.titulo, MAX_TITULO)
   end
-  titulo.es = titulo.es or titulo.en or resto
-  titulo.en = titulo.en or titulo.es
+  titulo.es = limpiarTitulo(titulo.es or titulo.en or resto)
+  titulo.en = limpiarTitulo(titulo.en or titulo.es)
   local minimo, maximo = 1, 60
   if type(g.niveles) == "table" and hayNumero(g.niveles.min) and hayNumero(g.niveles.max) then
     minimo, maximo = floor(g.niveles.min), floor(g.niveles.max)

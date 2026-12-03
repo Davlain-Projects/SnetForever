@@ -37,5 +37,5 @@ if (windows) {
   run('test:packaging');
 } else {
   run('test:converters');
-  run('test:addons', { SNF_TEST_CONCURRENCY: '1', NODE_OPTIONS: '--max-old-space-size=5120' });
+  run('test:addons', { SNF_TEST_CONCURRENCY: '2', NODE_OPTIONS: '--max-old-space-size=5120' });
 }

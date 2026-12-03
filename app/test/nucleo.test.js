@@ -16,6 +16,7 @@ import { crearTimbres } from '../src/timbres.mjs';
 import { prepararAddOns } from '../src/instalacion.mjs';
 import { comprobar as comprobarClaude, preguntar as preguntarClaude, olvidarOpciones } from '../src/claude.mjs';
 import { ERRORES, ERRORES_CODEX, TEXTOS_RUTA_ZONA, TEXTOS_GUIA_NUEVA, textoDetalle, textoHerramientas, textoGuiaNueva } from '../src/textos.mjs';
+import { textoErrorMotor } from '../src/textos-motores.mjs';
 import { CARPETA_ENLACES } from '../src/biblioteca/enlaces.mjs';
 import { crearIndice, CARPETA_GUIAS, RUTA_INDICE } from '../src/biblioteca/indice.mjs';
 import { rutaTurno, rutaMcp, HERRAMIENTAS, turnoDe, escribirTurno } from '../src/herramientas/config.mjs';
@@ -212,14 +213,18 @@ test('una trama completa: recibido_impar, haiku, el buzón en las ranuras r…r+
   assert.deepEqual(x.historial.recientes(PJ).map((l) => [l.rol, l.texto]), [['jugador', 'hola, ¿qué hago?'], ['ia', 'respuesta falsa']]);
 });
 
-test('el modelo: sonnet y opus pasan tal cual y cualquier otro valor cae en haiku', async () => {
+test('el modelo: sonnet, opus, fable y slugs válidos pasan tal cual; un valor inválido cae en haiku', async () => {
   const x = nucleo();
   await x.nucleo.recibirTrama(trama({ id: 'b-1', cuerpo: mensaje({ id: 'b-1', modelo: 'sonnet' }) }));
   assert.equal(tras(loApuntado().argv, '--model'), 'sonnet');
   await x.nucleo.recibirTrama(trama({ id: 'b-2', cuerpo: mensaje({ id: 'b-2', modelo: 'fable' }) }));
-  assert.equal(tras(loApuntado().argv, '--model'), 'haiku');
+  assert.equal(tras(loApuntado().argv, '--model'), 'fable');
   await x.nucleo.recibirTrama(trama({ id: 'b-3', cuerpo: mensaje({ id: 'b-3', modelo: 'opus' }) }));
   assert.equal(tras(loApuntado().argv, '--model'), 'opus');
+  await x.nucleo.recibirTrama(trama({ id: 'b-4', cuerpo: mensaje({ id: 'b-4', modelo: 'claude-opus-5-5' }) }));
+  assert.equal(tras(loApuntado().argv, '--model'), 'claude-opus-5-5');
+  await x.nucleo.recibirTrama(trama({ id: 'b-5', cuerpo: mensaje({ id: 'b-5', modelo: 'modelo invalido!' }) }));
+  assert.equal(tras(loApuntado().argv, '--model'), 'haiku');
 });
 
 test('el mismo id otra vez: el falso se llama una sola vez (también tras reiniciar el núcleo)', async () => {
@@ -316,7 +321,7 @@ test('sin motor: ninguno instalado da sin_instalar (texto de Claude); dos sin ok
   await y.nucleo.recibirTrama(trama({ id: 'c-2', r: 9, cuerpo: mensaje({ id: 'c-2' }) }));
   reg = leerBuzon(9).registros.find((r) => r.msg === 'c-2');
   assert.equal(reg.tipo, 'sin_motor');
-  assert.equal(reg.texto, ERRORES.es.sin_motor);
+  assert.equal(reg.texto, textoErrorMotor('sin_motor', '', 'es'));
   assert.equal(x.llamadas.length + y.llamadas.length, 0);
 });
 
@@ -789,18 +794,26 @@ test('historial: recientes lee solo el final del archivo (64 KB)', async () => {
 
 // ---------- ronda 1 (Ruling F4-34) ----------
 
-test('estado.motor es un ESTADO y motorNombre el motor: usuario solo de Codex, auto sin ok y Codex forzado', async () => {
+test('estado.motor es un ESTADO y motorNombre el motor: AGY, T3, Claude, Codex, auto sin ok y forzado', async () => {
   const casos = [
-    [{ claude: NO, codex: OK }, undefined, { motor: 'ok', motorNombre: 'codex', claude: 'sin_instalar', codex: 'ok' }],
-    [{ claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 'claude', claude: 'ok', codex: 'ok' }],
-    [{ claude: { estado: 'sin_sesion' }, codex: NO }, undefined, { motor: 'sin_sesion', motorNombre: undefined, claude: 'sin_sesion', codex: 'sin_instalar' }],
-    [{ claude: NO, codex: { estado: 'pago_por_uso' } }, undefined, { motor: 'pago_por_uso', motorNombre: undefined, claude: 'sin_instalar', codex: 'pago_por_uso' }],
-    [{ claude: OK, codex: { estado: 'sin_sesion' } }, { motor: 'codex' }, { motor: 'sin_sesion', motorNombre: 'codex', claude: 'ok', codex: 'sin_sesion' }],
+    [{ agy: OK, t3: OK, claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 'agy', agy: 'ok', t3: 'ok', claude: 'ok', codex: 'ok' }],
+    [{ agy: NO, t3: OK, claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 't3', agy: 'sin_instalar', t3: 'ok', claude: 'ok', codex: 'ok' }],
+    [{ claude: NO, codex: OK }, undefined, { motor: 'ok', motorNombre: 'codex', agy: 'sin_instalar', t3: 'sin_instalar', claude: 'sin_instalar', codex: 'ok' }],
+    [{ claude: OK, codex: OK }, undefined, { motor: 'ok', motorNombre: 'claude', agy: 'sin_instalar', t3: 'sin_instalar', claude: 'ok', codex: 'ok' }],
+    [{ claude: { estado: 'sin_sesion' }, codex: NO }, undefined, { motor: 'sin_sesion', motorNombre: undefined, agy: 'sin_instalar', t3: 'sin_instalar', claude: 'sin_sesion', codex: 'sin_instalar' }],
+    [{ claude: NO, codex: { estado: 'pago_por_uso' } }, undefined, { motor: 'pago_por_uso', motorNombre: undefined, agy: 'sin_instalar', t3: 'sin_instalar', claude: 'sin_instalar', codex: 'pago_por_uso' }],
+    [{ claude: OK, codex: { estado: 'sin_sesion' } }, { motor: 'codex' }, { motor: 'sin_sesion', motorNombre: 'codex', agy: 'sin_instalar', t3: 'sin_instalar', claude: 'ok', codex: 'sin_sesion' }],
   ];
   for (const [est, config, esperado] of casos) {
-    const x = nucleo({ config, comprobar: { claude: async () => est.claude, codex: async () => est.codex } });
+    const comp = {
+      ...(est.agy ? { agy: async () => est.agy } : {}),
+      ...(est.t3 ? { t3: async () => est.t3 } : {}),
+      claude: async () => est.claude,
+      codex: async () => est.codex,
+    };
+    const x = nucleo({ config, comprobar: comp });
     await x.nucleo.publicarEstado();
-    assert.deepEqual({ ...leerBuzon(1).estado }, Object.fromEntries(Object.entries({ ...esperado, sabeParar: true }).filter(([, v]) => v !== undefined)), JSON.stringify(esperado));
+    assert.deepEqual({ ...leerBuzon(1).estado }, Object.fromEntries(Object.entries(esperado).filter(([, v]) => v !== undefined)), JSON.stringify(esperado));
   }
 });
 
@@ -1178,6 +1191,30 @@ test('prueba B: con herramientas pedidas pero sin poder preparar mcp.json, la pr
   await w.nucleo.recibirTrama(tramaT14({ id: 'a3f1-1', texto: 'creame una guía de mi nivel' }));
   assert.ok(!w.llamadas[0].herramientas);
   assert.ok(!w.llamadas[0].entrada.includes(LINEA_HERRAMIENTAS));
+});
+
+test('tarea 14 respaldo: con ordenMotores [codex, claude] y herramientas, al fallar codex por límite claude recibe sus herramientas válidas', async () => {
+  let vistoCodex = null;
+  const x = nucleo({
+    herramientas: true,
+    carpetaBase,
+    config: { motor: 'auto', ordenMotores: ['codex', 'claude'] },
+    comprobar: { claude: async () => OK, codex: async () => OK },
+    codex: async (o) => {
+      vistoCodex = o;
+      return { ok: false, tipo: 'limite', detalle: 'tope', ms: 1 };
+    },
+  });
+  await x.nucleo.recibirTrama(tramaT14({ id: 'a3f1-9', texto: 'creame una guía de mi nivel' }));
+  const reg = registroDe('a3f1-9');
+  assert.equal(reg.t, 'respuesta', JSON.stringify(reg));
+  assert.equal(reg.motor, 'claude');
+  assert.ok(vistoCodex?.mcp, 'codex recibe su mcp');
+  assert.equal(vistoCodex?.herramientas, undefined);
+  assert.equal(x.llamadas.length, 2);
+  assert.equal(x.llamadas[1].herramientas.mcpConfig, rutaMcp(h.datos));
+  assert.deepEqual(x.llamadas[1].herramientas.nombres, HERRAMIENTAS);
+  assert.equal(x.llamadas[1].mcp, undefined);
 });
 
 test('tarea 14 (revisión 1): con una respuesta de más de 4000 caracteres y init failed, el aviso llega entero y todo cabe', async () => {
@@ -1849,4 +1886,153 @@ test('revisión final: las marcas que dan leer_guia y mision llegan a guiaIA y a
   assert.deepEqual(gotos, [[1413, 20, 30], [1411, 33.3, 44.4], [1411, 42.1, 68.3], [1411, 62.5, 24.5]]);
   assert.deepEqual(lista(reg.propuesta.puntos).map((p) => [p.mapa, p.x, p.y]), [[1411, 62.5, 24.5], [1411, 33.3, 44.4]]);
   assert.ok(!reg.texto.includes('Se ha quitado') && !reg.texto.includes('Se han quitado'), reg.texto);
+});
+
+test('nucleo despacha a AGY y T3 pasando nueva y pj, y ya no expone APIs de TATI', async () => {
+  const recibidas = [];
+  const timbres = crearTimbres(h.addons, { pulsoMs: { timbre: 15, recibido: 15, vivo: 15 }, raizVolumen: h.raiz });
+  const historial = crearHistorial(h.datos);
+  const n = crearNucleo({
+    base: Promise.resolve(BASE),
+    addonsDir: h.addons,
+    timbres,
+    historial,
+    datos: h.datos,
+    raizVolumen: h.raiz,
+    comprobar: {
+      agy: async () => OK,
+      t3: async () => OK,
+      claude: async () => NO,
+      codex: async () => NO,
+    },
+    programas: { agy: { ruta: 'agy.exe', tipo: 'exe' }, t3: { ruta: 't3.cmd', tipo: 'cmd' }, claude: null, codex: null },
+    modulos: {
+      agy: {
+        preguntar: async (opts) => {
+          recibidas.push({ motor: 'agy', opts });
+          return { ok: true, texto: 'Hola desde AGY', ms: 12 };
+        },
+      },
+      t3: {
+        preguntar: async (opts) => {
+          recibidas.push({ motor: 't3', opts });
+          return { ok: true, texto: 'Hola desde T3', ms: 15 };
+        },
+      },
+    },
+  });
+  try {
+    assert.equal('empujar' in n, false);
+    assert.equal('armarRespuesta' in n, false);
+    await n.recibirTrama(trama({ id: 'agy-1', r: 3, cuerpo: mensaje({ id: 'agy-1', texto: 'prueba agy', nueva: true }) }));
+    assert.equal(recibidas.length, 1);
+    assert.equal(recibidas[0].motor, 'agy');
+    assert.equal(recibidas[0].opts.nueva, true);
+    assert.equal(recibidas[0].opts.pj, PJ);
+    const b = leerBuzon(3);
+    assert.equal(b.estado.agy, 'ok');
+    assert.equal(b.estado.motorNombre, 'agy');
+    assert.equal(b.registros.at(-1).motor, 'agy');
+    assert.equal(b.registros.at(-1).texto, 'Hola desde AGY');
+  } finally {
+    await timbres.parar();
+  }
+});
+
+test('publicarEstado incluye estado.modelosMotor, estado.modelos (tope 30) y estado.modeloDefectoNombre para los 4 motores', async () => {
+  const timbres = crearTimbres(h.addons, { pulsoMs: { timbre: 15, recibido: 15, vivo: 15 }, raizVolumen: h.raiz });
+  const historial = crearHistorial(h.datos);
+  let cfgActual = { motor: 'agy', agy: { modelo: 'm-02' } };
+  const n = crearNucleo({
+    base: Promise.resolve(BASE),
+    addonsDir: h.addons,
+    timbres,
+    historial,
+    datos: h.datos,
+    raizVolumen: h.raiz,
+    config: () => cfgActual,
+    comprobar: {
+      agy: async () => ({
+        estado: 'ok',
+        catalogoModelos: Array.from({ length: 35 }, (_, i) => ({
+          id: `m-${String(i + 1).padStart(2, '0')}`,
+          nombre: `Model ${i + 1}`,
+        })),
+      }),
+      t3: async () => ({
+        estado: 'ok',
+        suscripciones: [
+          {
+            id: 'claudeAgent',
+            nombre: 'Claude',
+            modelos: [{ id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5', porDefecto: true }],
+          },
+        ],
+        catalogoModelos: [
+          { id: 'claudeAgent/claude-opus-5-5', nombre: 'Claude · Claude Opus 5.5', proveedor: 'claudeAgent', modelo: 'claude-opus-5-5' },
+        ],
+      }),
+      claude: async () => ({
+        estado: 'ok',
+        catalogoModelos: [
+          { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+          { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+        ],
+      }),
+      codex: async () => ({
+        estado: 'ok',
+        catalogoModelos: [
+          { id: 'gpt-6.2-sol', nombre: 'GPT-6.2-Sol' },
+          { id: 'gpt-6.2-astra', nombre: 'GPT-6.2-Astra' },
+        ],
+      }),
+    },
+  });
+  try {
+    await n.publicarEstado();
+    const bAgy = leerBuzon(1);
+    assert.equal(bAgy.estado.modelosMotor, 'agy');
+    assert.equal(bAgy.estado.modelos.length, 30);
+    assert.equal(bAgy.estado.modelos[0].id, 'm-01');
+    assert.equal(bAgy.estado.modelos[0].nombre, 'Model 1');
+    assert.equal(bAgy.estado.modeloDefectoNombre, 'Model 2');
+
+    // Cambiar a T3 sin modelo configurado -> omite modeloDefectoNombre
+    cfgActual = { motor: 't3' };
+    await n.publicarEstado();
+    const bT3SinDef = leerBuzon(1);
+    assert.equal(bT3SinDef.estado.modelosMotor, 't3');
+    assert.deepEqual(bT3SinDef.estado.modelos, [{ id: 'claudeAgent/claude-opus-5-5', nombre: 'Claude · Claude Opus 5.5' }]);
+    assert.equal(bT3SinDef.estado.modeloDefectoNombre, undefined);
+
+    // Con config.t3.proveedor y modelo -> incluye modeloDefectoNombre
+    cfgActual = { motor: 't3', t3: { proveedor: 'claudeAgent', modelo: 'claude-opus-5-5' } };
+    await n.publicarEstado();
+    const bT3ConDef = leerBuzon(1);
+    assert.equal(bT3ConDef.estado.modeloDefectoNombre, 'Claude · Claude Opus 5.5');
+
+    // Claude Code con catalogoModelos y config.claude.modelo
+    cfgActual = { motor: 'claude', claude: { modelo: 'claude-opus-5-5' } };
+    await n.publicarEstado();
+    const bClaude = leerBuzon(1);
+    assert.equal(bClaude.estado.modelosMotor, 'claude');
+    assert.deepEqual(bClaude.estado.modelos, [
+      { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+      { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+    ]);
+    assert.equal(bClaude.estado.modeloDefectoNombre, 'Claude Opus 5.5');
+
+    // ChatGPT (Codex) con catalogoModelos y config.codex.modelo
+    cfgActual = { motor: 'codex', codex: { modelo: 'gpt-6.2-sol' } };
+    await n.publicarEstado();
+    const bCodex = leerBuzon(1);
+    assert.equal(bCodex.estado.modelosMotor, 'codex');
+    assert.deepEqual(bCodex.estado.modelos, [
+      { id: 'gpt-6.2-sol', nombre: 'GPT-6.2-Sol' },
+      { id: 'gpt-6.2-astra', nombre: 'GPT-6.2-Astra' },
+    ]);
+    assert.equal(bCodex.estado.modeloDefectoNombre, 'GPT-6.2-Sol');
+  } finally {
+    await timbres.parar();
+  }
 });

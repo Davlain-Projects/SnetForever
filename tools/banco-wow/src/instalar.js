@@ -3,7 +3,8 @@
 // Variables de entorno: SNF_ADDONS (carpeta AddOns de destino), SNF_CUARENTENA (carpeta de cuarentena),
 // SNF_SELLO (fecha-hora de la carpeta de cuarentena; solo para pruebas).
 // Sobrescribe sin borrar: los .lua que un addon ya no trae se mueven a cuarentena (<sello>/<addon>/…), igual para los dos.
-// Los addons de datos (SnetForever_Rutas y SnetForever_Misiones) no son de este instalador: tienen que estar ya.
+// Los addons de datos (SnetForever_Rutas y SnetForever_Misiones) solo se copian si se pasa `--con-datos` o
+// `SNF_INSTALAR_DATOS=1`; si no, tienen que estar ya en destino.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,17 +84,27 @@ function instalarAddon(nombre, addons, cuarentena, selloComun) {
 function main() {
   const addons = process.env.SNF_ADDONS || ADDONS_POR_DEFECTO;
   const cuarentena = process.env.SNF_CUARENTENA || CUARENTENA_POR_DEFECTO;
+  const conDatos = process.argv.includes('--con-datos') || process.env.SNF_INSTALAR_DATOS === '1';
 
-  const faltan = DEPENDENCIAS.filter((d) => !fs.existsSync(path.join(addons, d)));
-  if (faltan.length > 0) {
-    console.error(`Faltan en ${addons} los addons de datos (hacen falta ${DEPENDENCIAS.join(" y ")}; los instala la fase 1): ${faltan.join(", ")}`);
-    return 1;
+  if (conDatos) {
+    const faltanOrigen = DEPENDENCIAS.filter((d) => !fs.existsSync(path.join(RAIZ_ADDONS, d)));
+    if (faltanOrigen.length > 0) {
+      console.error(`Faltan en ${RAIZ_ADDONS} los addons de datos: ${faltanOrigen.join(', ')}`);
+      return 1;
+    }
+  } else {
+    const faltan = DEPENDENCIAS.filter((d) => !fs.existsSync(path.join(addons, d)));
+    if (faltan.length > 0) {
+      console.error(`Faltan en ${addons} los addons de datos (hacen falta ${DEPENDENCIAS.join(" y ")}; los instala la fase 1): ${faltan.join(", ")}`);
+      return 1;
+    }
   }
 
-  // un solo sello para toda la pasada: lo apartado del núcleo y del comercio queda junto
+  // un solo sello para toda la pasada: lo apartado de todos los addons instalados queda junto
   const selloComun = sello();
+  const lista = conDatos ? [...DEPENDENCIAS, ...ADDONS] : ADDONS;
   let salida = 0;
-  for (const nombre of ADDONS) salida = Math.max(salida, instalarAddon(nombre, addons, cuarentena, selloComun));
+  for (const nombre of lista) salida = Math.max(salida, instalarAddon(nombre, addons, cuarentena, selloComun));
   return salida;
 }
 

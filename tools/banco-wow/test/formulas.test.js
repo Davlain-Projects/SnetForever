@@ -479,3 +479,99 @@ test('crafting values learned fixed-output recipes with all required materials p
   assert.equal(valor(m, 'crafting', 300).v, undefined);
   sinErrores(m);
 });
+
+test('ItemQuality, ItemLevel and RequiredLevel read item cache for base items and full links, preserve 0, and return nil for variants/pets/uncached', () => {
+  const m = maquina();
+  m.itemInfo(100, { nombre: 'Uno', calidad: 2, nivel: 45, nivelMin: 35, precio: 500 });
+  m.itemInfo(200, { nombre: 'Gris', calidad: 0, nivel: 12, nivelMin: 0, precio: 10 });
+  const evalItem = (expr, item) => m.lua(`(function() local v, e = ${F}.valor(${q(expr)}, ${q(item)}); return {v = v, e = e and ${F}.mensaje(e)} end)()`) || {};
+
+  // Base numeric ID and base i:ID key (case-insensitive).
+  assert.equal(v(m, 'ItemQuality', 100), 2);
+  assert.equal(v(m, 'itemlevel', 100), 45);
+  assert.equal(v(m, 'RequiredLevel', 100), 35);
+  assert.equal(evalItem('itemquality', 'i:100').v, 2);
+  assert.equal(evalItem('ItemLevel', 'i:100').v, 45);
+  assert.equal(evalItem('requiredlevel', 'i:100').v, 35);
+
+  // Zero values (Poor/grey quality = 0, no level requirement = 0) are valid values, not nil.
+  assert.equal(v(m, 'ItemQuality', 200), 0);
+  assert.equal(v(m, 'RequiredLevel', 200), 0);
+  assert.equal(v(m, 'ifgte(ItemQuality, 1, 1g, 2g)', 200), 20000);
+  assert.equal(v(m, 'first(ItemQuality, 5)', 200), 0);
+  assert.equal(v(m, 'check(ItemQuality, 1g, 2g)', 200), 20000, 'check(0, a, b) takes the else branch like TSM');
+  assert.equal(v(m, 'first(RequiredLevel, 5)', 200), 0);
+  assert.equal(v(m, 'check(RequiredLevel, 1g, 2g)', 200), 20000);
+
+  // Adaptive_Sniper-style filter: grey items yield no price, green+ items price from snfmercado.
+  const sniper = 'ifgte(ItemQuality, 1, 50% snfmercado)';
+  assert.equal(v(m, sniper, 100), 5000);
+  assert.equal(v(m, sniper, 200), undefined);
+  assert.equal(valor(m, sniper, 200).e, undefined);
+
+  // Uncached item -> nil without error.
+  for (const expr of ['ItemQuality', 'ItemLevel', 'RequiredLevel']) {
+    const r = valor(m, expr, 999);
+    assert.equal(r.v, undefined, expr);
+    assert.equal(r.e, undefined, expr);
+  }
+
+  // Qualified variant keys and battle pets -> nil without error; explicit item:N on a variant -> base value.
+  for (const [expr, item] of [
+    ['ItemQuality', 'i:100::1:3'],
+    ['ItemLevel', 'i:100::1:3'],
+    ['RequiredLevel', 'i:100::1:3'],
+    ['ItemQuality', 'p:1124:10:3'],
+  ]) {
+    const r = evalItem(expr, item);
+    assert.equal(r.v, undefined, `${expr} on ${item}`);
+    assert.equal(r.e, undefined, `${expr} on ${item}`);
+  }
+  assert.equal(evalItem('ItemQuality(item:100)', 'i:100::1:3').v, 2);
+  assert.equal(evalItem('ItemLevel(i:100)', 'i:100::1:3').v, 45);
+  assert.equal(evalItem('RequiredLevel(item:100)', 'i:100::1:3').v, 35);
+  assert.equal(evalItem('ItemQuality(item:200)', 'i:100::1:3').v, 0);
+
+  // Full WoW item link passes the link to API.infoObjeto so scaled links keep their own properties.
+  const link = '|cff1eff00|Hitem:100::::::::70::::1:3524|h[Uno]|h|r';
+  assert.equal(evalItem('ItemQuality', link).v, 2);
+  assert.equal(evalItem('ItemLevel', link).v, 45);
+  assert.equal(evalItem('RequiredLevel', link).v, 35);
+  m.lua(`local orig = SnetForever.API.infoObjeto
+    SnetForever.API.infoObjeto = function(x)
+      if type(x) == "string" and string.find(x, "1:3524", 1, true) then
+        return {nombre = "Scaled", ca = 4, nv = 60, req = 55}
+      end
+      return orig(x)
+    end`);
+  assert.equal(evalItem('ItemQuality', link).v, 4);
+  assert.equal(evalItem('ItemLevel', link).v, 60);
+  assert.equal(evalItem('RequiredLevel', link).v, 55);
+  assert.equal(evalItem('ItemQuality(item:100)', link).v, 2, 'explicit item:N reads base item even on a link');
+
+  sinErrores(m);
+});
+
+test('Formulas.traducir translates SmartAvgBuy to snfcostemedio(), keeps ItemQuality/ItemLevel/RequiredLevel bare, and leaves dbregionsaleavg unknown', () => {
+  const m = maquina();
+  assert.deepEqual(traducir(m, 'first(1.20 * SmartAvgBuy, DBMarket)'), {
+    texto: 'first(1.20 * snfcostemedio(), snfmercado)',
+    cambios: 2,
+    desc: [],
+  });
+  assert.deepEqual(traducir(m, 'SmartAvgBuy(item:1234)'), {
+    texto: 'snfcostemedio(item:1234)',
+    cambios: 1,
+    desc: [],
+  });
+  assert.deepEqual(traducir(m, 'ifgte(ItemQuality, 1, ItemLevel + RequiredLevel, DBRegionSaleAvg)'), {
+    texto: 'ifgte(ItemQuality, 1, ItemLevel + RequiredLevel, DBRegionSaleAvg)',
+    cambios: 0,
+    desc: ['DBRegionSaleAvg'],
+  });
+  const preAll = m.lua(`(function() local t, n, d = ${F}.traducir("first(SmartAvgBuy, DBRegionMarketAvg)", true) return {t = t, n = n, d = d} end)()`);
+  assert.deepEqual(preAll, { t: 'first(SmartAvgBuy, snfmercado)', n: 1, d: ['SmartAvgBuy'] });
+  const preSmart = m.lua(`(function() local t, n, d = ${F}.traducir("first(SmartAvgBuy, DBRegionMarketAvg)", "smartavgbuy") return {t = t, n = n, d = d} end)()`);
+  assert.deepEqual(preSmart, { t: 'first(SmartAvgBuy, snfregional())', n: 1, d: ['SmartAvgBuy'] });
+  sinErrores(m);
+});

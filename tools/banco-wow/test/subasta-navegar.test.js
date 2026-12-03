@@ -889,3 +889,184 @@ test('B4r: desplegar y plegar todo son botoncitos cuadrados con borde, icono pro
   assert.equal(m.lua(`${N}.arbol:visibles()`), 4);
   sinErrores(m);
 });
+
+// ---------------------------------------------------------------------------------------------------
+// Búsqueda avanzada en línea (TSM ah-02) y mejoras de filas de Group Shopping
+// ---------------------------------------------------------------------------------------------------
+
+test('búsqueda avanzada en línea: abrir, volver, filtros, con y sin palabra clave, reset, combate e idioma (es/en)', () => {
+  const m = maquina({ sitio: '{x = 50, y = 50, ancho = 830, alto = 500}' });
+  m.lua('Enum = Enum or {}; Enum.AuctionHouseFilter = { UsableOnly = 3, ExactMatch = 7 }');
+  m.itemInfo(118, { nombre: 'Poción de sanación', calidad: 2, nivel: 25, nivelMin: 10, clase: 0 });
+  m.itemInfo(2589, { nombre: 'Paño de lino', calidad: 1, nivel: 5, nivelMin: 0, clase: 7 });
+  m.lua('BANCO.ponerSubasta({navegar = {{itemID = 118, totalQuantity = 5, minPrice = 200}, {itemID = 2589, totalQuantity = 20, minPrice = 50}}})');
+  abrir(m);
+  const A = `${N}.advanced`;
+  assert.equal(m.lua(`${A}:IsVisible()`), false);
+  assert.equal(m.lua(`${A}:GetScript("OnUpdate")`), undefined);
+  // Prefill desde marcos.campo al abrir; el árbol de grupos sigue a la vista.
+  m.lua(`${N}.campo:SetText("poción")`);
+  m.lua(`${N}.avanzada:Click()`);
+  assert.equal(m.lua(`${A}:IsVisible()`), true);
+  assert.equal(m.lua(`${N}.browse:IsVisible()`), false);
+  assert.equal(m.lua(`${N}.panel:IsVisible()`), true, 'el árbol de grupos sigue visible a la izquierda');
+  assert.equal(m.lua(`${A}.keyword:GetText()`), 'poción');
+  assert.equal(colorTexto(m, `${A}.back.texto`), token(m, 'acento'));
+  assert.equal(m.lua(`${A}.minReq:GetText()`), '0');
+  assert.equal(m.lua(`${A}.maxReq:GetText()`), '60');
+  assert.equal(m.lua(`${A}.minIlvl:GetText()`), '0');
+  assert.equal(m.lua(`${A}.maxIlvl:GetText()`), '350');
+  // Todo cabe en 830 × 500 dentro de la ventana y sin pisar el panel de grupos.
+  for (const idioma of ['es', 'en']) {
+    m.lua(`SnetForever.Ajustes.set("idioma", ${aLua(idioma)})`);
+    assert.equal(m.lua(`${A}.back.texto:GetText()`), texto(m, 'SUBASTA_ADV_BACK'));
+    assert.equal(m.lua(`${A}.keyword.marcador:GetText()`), texto(m, 'SUBASTA_ADV_KEYWORD'));
+    assert.equal(m.lua(`${A}.classLabel.texto:GetText()`), texto(m, 'SUBASTA_ADV_CLASS'));
+    assert.equal(m.lua(`${A}.rarityLabel.texto:GetText()`), texto(m, 'SUBASTA_ADV_RARITY'));
+    assert.equal(m.lua(`${A}.reqLabel.texto:GetText()`), texto(m, 'SUBASTA_ADV_REQ_LEVEL'));
+    assert.equal(m.lua(`${A}.ilvlLabel.texto:GetText()`), texto(m, 'SUBASTA_ADV_ITEM_LEVEL'));
+    assert.equal(m.lua(`${A}.usable.texto:GetText()`), texto(m, 'SUBASTA_ADV_USABLE'));
+    assert.equal(m.lua(`${A}.exact.texto:GetText()`), texto(m, 'SUBASTA_ADV_EXACT'));
+    assert.equal(m.lua(`${A}.run.texto:GetText()`), texto(m, 'SUBASTA_ADV_RUN'));
+    assert.equal(m.lua(`${A}.reset.texto:GetText()`), texto(m, 'SUBASTA_ADV_RESET'));
+    const fit = m.lua(`(function()
+      local A, N, V = ${A}, ${N}, ${V}
+      for _, x in ipairs({A.back, A.keyword, A.classDrop, A.rarityDrop, A.minReq, A.maxReq, A.minIlvl, A.maxIlvl, A.usable, A.exact, A.run, A.reset}) do
+        if x:GetLeft() < N.panel:GetRight() or x:GetRight() > V:GetRight() + 0.01 or x:GetBottom() < V:GetBottom() - 0.01 then
+          return false
+        end
+      end
+      return true
+    end)()`);
+    assert.equal(fit, true, `${idioma}: todos los controles caben en 830 × 500 sin pisar el panel`);
+  }
+  m.lua('SnetForever.Ajustes.set("idioma", "es")');
+  // Combate suelta el foco de todos los campos de búsqueda avanzada.
+  for (const field of ['keyword', 'minReq', 'maxReq', 'minIlvl', 'maxIlvl']) {
+    m.lua(`${A}.${field}:SetFocus()`);
+    assert.equal(m.lua(`${A}.${field}:HasFocus()`), true);
+    m.lua('BANCO.jugador.enCombate = true');
+    m.disparar('PLAYER_REGEN_DISABLED');
+    assert.equal(m.lua(`${A}.${field}:HasFocus()`), false, `${field} suelta el foco en combate`);
+    m.lua(`${A}.${field}:SetFocus()`);
+    assert.equal(m.lua(`${A}.${field}:HasFocus()`), false, `${field} no coge foco en combate`);
+    m.lua('BANCO.jugador.enCombate = false');
+    m.disparar('PLAYER_REGEN_ENABLED');
+  }
+  // Volver regresa a browse.
+  m.lua(`${A}.back:Click()`);
+  assert.equal(m.lua(`${A}:IsVisible()`), false);
+  assert.equal(m.lua(`${N}.browse:IsVisible()`), true);
+  // Abrir de nuevo, configurar filtros, ejecutar búsqueda SIN palabra clave.
+  m.lua(`${N}.campo:SetText("")`);
+  m.lua(`${N}.avanzada:Click()`);
+  m.lua(`${A}.classDrop.snfOpciones.set(0); ${A}.classDrop:refrescar()`);
+  m.lua(`${A}.rarityDrop.snfOpciones.set(2); ${A}.rarityDrop:refrescar()`);
+  m.lua(`${A}.minReq:SetText("10"); ${A}.maxReq:SetText("30"); ${A}.minIlvl:SetText("20"); ${A}.maxIlvl:SetText("30")`);
+  m.lua(`${A}.usable:Click(); ${A}.exact:Click()`);
+  assert.equal(m.lua(`${A}.classDrop.texto:GetText()`), texto(m, 'SUBASTA_ADV_CLASS_0'));
+  assert.equal(m.lua(`${A}.rarityDrop.texto:GetText()`), texto(m, 'SUBASTA_ADV_RARITY_2'));
+  assert.equal(m.lua(`${A}.usable.marcada`), true);
+  assert.equal(m.lua(`${A}.exact.marcada`), true);
+  m.lua(`${A}.run:Click()`);
+  assert.equal(m.lua(`${SV}.pagina()`), 'resultados');
+  assert.deepEqual(recientes(m), [], 'sin palabra clave no apunta entrada vacía');
+  for (let i = 0; i < 40 && m.llamadas('C_AuctionHouse.SendBrowseQuery').length === 0; i++) m.avanzar(0.05);
+  const q1 = m.llamadas('C_AuctionHouse.SendBrowseQuery').at(-1)[0];
+  assert.equal(q1.searchString, '');
+  assert.equal(q1.minLevel, 10);
+  assert.equal(q1.maxLevel, 30);
+  assert.deepEqual(q1.filters, [3, 7]);
+  assert.deepEqual(q1.itemClassFilters, [{ classID: 0 }]);
+  m.avanzar(0.05);
+  assert.deepEqual(m.lua('(function() local r = {}; for _, f in ipairs(SnetForever.Busqueda.resultados()) do r[#r+1] = f.item end; return r end)()'), [118]);
+  // Al volver a navegar, se resetea a browse; al abrir avanzada y pulsar Restablecer, vuelve a valores por defecto.
+  m.lua(`${SV}.elegir("navegar")`);
+  assert.equal(m.lua(`${N}.browse:IsVisible()`), true);
+  assert.equal(m.lua(`${A}:IsVisible()`), false);
+  m.lua(`${N}.avanzada:Click()`);
+  m.lua(`${A}.reset:Click()`);
+  assert.equal(m.lua(`${A}.keyword:GetText()`), '');
+  assert.equal(m.lua(`${A}.classDrop.texto:GetText()`), texto(m, 'SUBASTA_ADV_CLASS_ALL'));
+  assert.equal(m.lua(`${A}.rarityDrop.texto:GetText()`), texto(m, 'SUBASTA_ADV_RARITY_ALL'));
+  assert.equal(m.lua(`${A}.minReq:GetText()`), '0');
+  assert.equal(m.lua(`${A}.maxReq:GetText()`), '60');
+  assert.equal(m.lua(`${A}.minIlvl:GetText()`), '0');
+  assert.equal(m.lua(`${A}.maxIlvl:GetText()`), '350');
+  assert.equal(m.lua(`${A}.usable.marcada`), false);
+  assert.equal(m.lua(`${A}.exact.marcada`), false);
+  // Con palabra clave, apunta en recientes y pasa a resultados.
+  m.lua(`${A}.keyword:SetText("paño")`);
+  m.lua(`${A}.run:Click()`);
+  assert.equal(m.lua(`${SV}.pagina()`), 'resultados');
+  assert.deepEqual(recientes(m), ['paño']);
+  sinErrores(m);
+});
+
+test('group shopping rows render item icon, quality color, pct badge, hover tooltip and modified click', () => {
+  const m = maquina({ sitio: '{x = 50, y = 50, ancho = 1000, alto = 600}' });
+  m.jugador({ dinero: 50000 });
+  m.itemInfo(2589, { nombre: 'Paño de lino', calidad: 2, nivel: 5, icono: 132889 });
+  m.lua(`BANCO.iconosItem[2589] = 132889
+    local s = SnetForever
+    assert(s.Arbol.poner("i:2589", "Telas"))
+    assert(s.Operaciones.crear("compras", "Reponer tela"))
+    assert(s.Operaciones.poner("compras", "Reponer tela", "precioMaximo", "25s"))
+    assert(s.Operaciones.poner("compras", "Reponer tela", "reponerCantidad", "5"))
+    assert(s.Operaciones.ponerDeGrupo("Telas", "compras", {"Reponer tela"}))
+    BANCO.ponerSubasta({mercancias = {[2589] = {
+      {unitPrice = 800, quantity = 8}, {unitPrice = 3000, quantity = 5},
+    }}})`);
+  m.objeto(2589, 2);
+  abrir(m);
+  m.lua(`${filaArbol('Telas')}:Click(); ${N}.escaneoCompras:Click()`);
+  for (let i = 0; i < 100 && m.lua('SnetForever.GroupShopping.state().status') !== 'complete'; i++) {
+    m.avanzar(0.1);
+  }
+  const eligible = `(function() for _, r in ipairs(${N}.shopping.rows) do
+    if r:IsShown() and string.find(r.title:GetText(), "Comprar 3", 1, true) then return r end
+  end end)()`;
+  const over = `(function() for _, r in ipairs(${N}.shopping.rows) do
+    if r:IsShown() and string.find(r.detail:GetText(), "Sobre el máximo", 1, true) then return r end
+  end end)()`;
+  // Icono 20×20 a x = 7, title/detail desplazados a x = 32.
+  const geom = m.lua(`(function()
+    local r = ${eligible}
+    return {
+      iconW = r.icon:GetWidth(), iconH = r.icon:GetHeight(),
+      iconX = select(4, r.icon:GetPoint(1)),
+      iconTex = r.icon:GetTexture(),
+      titleX = select(4, r.title:GetPoint(1)),
+      detailX = select(4, r.detail:GetPoint(1)),
+      pct = r.pct:GetText(),
+      prices = r.prices:GetText(),
+    }
+  end)()`);
+  assert.equal(geom.iconW, 20);
+  assert.equal(geom.iconH, 20);
+  cerca(geom.iconX, 7, 'icono a 7 px');
+  assert.equal(geom.iconTex, 132889);
+  cerca(geom.titleX, 32, 'title desplazado a 32 px');
+  cerca(geom.detailX, 32, 'detail desplazado a 32 px');
+  assert.equal(geom.pct, '32%');
+  assert.equal(geom.prices, m.lua('SnetForever.L.t("SUBASTA_SHOP_PRICES", SnetForever.Tema.dinero(800), SnetForever.Tema.dinero(2500))'));
+  // Color de calidad en title (calidad 2 = verde poco común) cuando no supera el máximo; apagado cuando sí.
+  const qHex = aHex(m.lua('SnetForever.UIComercio.colorCalidad(2)'));
+  assert.equal(colorTexto(m, `${eligible}.title`), qHex);
+  assert.equal(colorTexto(m, `${over}.title`), token(m, 'apagado'));
+  assert.equal(colorTexto(m, `${eligible}.pct`), token(m, 'azul'), '32% va en azul (<= 40%)');
+  assert.equal(m.lua(`${over}.pct:GetText()`), '120%');
+  assert.equal(colorTexto(m, `${over}.pct`), token(m, 'naranja'), '120% va en naranja (> 110%)');
+  // Tooltip al pasar el ratón por la fila.
+  m.lua(`${eligible}:GetScript("OnEnter")(${eligible})`);
+  assert.equal(m.lua('GameTooltip:IsShown()'), true);
+  m.lua(`${eligible}:GetScript("OnLeave")(${eligible})`);
+  m.avanzar(0.3);
+  assert.equal(m.lua('GameTooltip:IsShown()'), false);
+  // Clic modificado (Shift-click) pasa por UIComercio.clicModificado y no prepara compra.
+  m.lua('_G.CHAT_LINK_CALLED = nil; _G.IsModifiedClick = function(k) return k == "CHATLINK" end; _G.ChatFrame_OpenChat = function(e) _G.CHAT_LINK_CALLED = e end');
+  m.lua(`${eligible}:Click()`);
+  assert.match(m.lua('_G.CHAT_LINK_CALLED') || '', /\|Hitem:2589/);
+  assert.equal(m.lua('SnetForever.Compra.estado()'), undefined, 'clic modificado no prepara compra');
+  sinErrores(m);
+});

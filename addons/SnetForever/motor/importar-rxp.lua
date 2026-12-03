@@ -42,7 +42,8 @@ local L = SNF.L
 local CABECERA = "SNFRXP1"
 local FORMATO = 1
 local PREFIJO_CLAVE = "RXP\\"
-local PREFIJO_GRUPO = "Mis guías RXP · "
+local PREFIJO_GRUPO = "Mis guías · "
+local PREFIJO_GRUPO_LEGADO = "Mis guías RXP · "
 local MAX_PARTES = 99
 local MAX_PARTE = 100000
 local MAX_TEXTO = 4000000 -- caracteres de todos los paquetes guardados de un personaje
@@ -310,7 +311,7 @@ local function validarGuia(clave, g, desconocidos, lx)
     falla("IMPORTAR_RXP_ERR_CLAVE", tostring(clave))
   end
   if type(g) ~= "table" or g.clave ~= clave then mala("clave") end
-  if not empieza(g.grupo, PREFIJO_GRUPO) then mala("grupo") end
+  if not (empieza(g.grupo, PREFIJO_GRUPO) or empieza(g.grupo, PREFIJO_GRUPO_LEGADO)) then mala("grupo") end
   if type(g.nombre) ~= "string" or g.nombre == "" then mala("nombre") end
   local nv = g.niveles
   if type(nv) ~= "table" or type(nv[1]) ~= "number" or type(nv[2]) ~= "number" then mala("niveles") end
@@ -342,15 +343,27 @@ local function validarGuia(clave, g, desconocidos, lx)
   return #g.pasos
 end
 
-local function lista(claves)
-  table.sort(claves)
+local function nombreVisibleClave(clave)
+  local texto = sub(tostring(clave), 1, #PREFIJO_CLAVE) == PREFIJO_CLAVE and sub(tostring(clave), #PREFIJO_CLAVE + 1) or tostring(clave)
+  if SNF.Guias and SNF.Guias.limpiarMarcaExterna then
+    texto = SNF.Guias.limpiarMarcaExterna(texto)
+  end
+  return texto
+end
+
+local function lista(claves, limpiar)
+  local copia = {}
+  for i = 1, #claves do
+    copia[i] = claves[i]
+  end
+  table.sort(copia)
   local salida = {}
-  for i = 1, math.min(#claves, MAX_LISTA) do
-    salida[i] = claves[i]
+  for i = 1, math.min(#copia, MAX_LISTA) do
+    salida[i] = limpiar and nombreVisibleClave(copia[i]) or copia[i]
   end
   local texto = table.concat(salida, ", ")
-  if #claves > MAX_LISTA then
-    texto = texto .. " " .. L.t("IMPORTAR_RXP_Y_MAS", #claves - MAX_LISTA)
+  if #copia > MAX_LISTA then
+    texto = texto .. " " .. L.t("IMPORTAR_RXP_Y_MAS", #copia - MAX_LISTA)
   end
   return texto
 end
@@ -409,7 +422,7 @@ local function completarResumen(resumen, datos)
   resumen.sustituye = #yaImportadas
   resumen.delAddon = #delAddon
   resumen.faltan = faltan
-  resumen.faltanTexto = #faltan > 0 and lista(faltan) or nil
+  resumen.faltanTexto = #faltan > 0 and lista(faltan, true) or nil
   resumen.desconocidosTexto = #resumen.desconocidos > 0 and lista(resumen.desconocidos) or nil
   return resumen
 end
@@ -449,6 +462,18 @@ local function aplicar(destino, datos)
   end
 end
 
+local function paqueteDe(paquetes, id)
+  if type(paquetes) ~= "table" then
+    return nil
+  end
+  local p = paquetes[id]
+  if p ~= nil then
+    return p
+  end
+  local num = tonumber(id)
+  return num and paquetes[num] or nil
+end
+
 function ImportarRXP.datos()
   if cargadas then
     return cargadas
@@ -459,7 +484,7 @@ function ImportarRXP.datos()
   end
   local salida = {guias = {}, alias = {}, malos = {}}
   for _, id in ipairs(rxp.orden) do
-    local p = rxp.paquetes[id]
+    local p = paqueteDe(rxp.paquetes, id)
     local ok, datos = pcall(function()
       if type(p) ~= "table" or type(p.texto) ~= "string" then
         falla("IMPORTAR_RXP_ERR_FORMATO")
@@ -482,7 +507,7 @@ function ImportarRXP.paquetes()
   local rxp = guardados()
   local salida = {}
   for _, id in ipairs(rxp and rxp.orden or {}) do
-    local p = rxp.paquetes[id]
+    local p = paqueteDe(rxp.paquetes, id)
     if type(p) == "table" then
       salida[#salida + 1] = {id = id, version = p.version, cuando = p.cuando, guias = p.guias, pasos = p.pasos}
     end
@@ -497,6 +522,10 @@ local function sinPaquete(rxp, id)
     end
   end
   rxp.paquetes[id] = nil
+  local num = tonumber(id)
+  if num then
+    rxp.paquetes[num] = nil
+  end
 end
 
 -- Si la guía del motor es de las que cambiaron, se vuelve a cargar con el progreso guardado; si ya no existe, la del
@@ -518,7 +547,7 @@ end
 
 function ImportarRXP.quitar(id)
   local rxp = guardados()
-  if not rxp or not rxp.paquetes[id] then
+  if not rxp or not paqueteDe(rxp.paquetes, id) then
     return false
   end
   local antes = ImportarRXP.datos()
@@ -711,7 +740,7 @@ function ImportarRXP.confirmar()
   end
   local total = #comprobado.texto
   for _, id in ipairs(rxp.orden) do
-    local p = rxp.paquetes[id]
+    local p = paqueteDe(rxp.paquetes, id)
     if id ~= comprobado.id and type(p) == "table" and type(p.texto) == "string" then
       total = total + #p.texto
     end

@@ -12,7 +12,7 @@ const RUTA = 'RXP\\Ruta de prueba\\22-24 Camino';
 const DESTINO = 'RXP\\Ruta de prueba\\24-26 Cima';
 const ATAJO = 'RXP\\Ruta de prueba\\24-24 Atajo';
 const OTRA_RUTA = 'RXP\\Otra ruta\\26-28 Destino';
-const GRUPO = 'Mis guías RXP · Ruta de prueba';
+const GRUPO = 'Mis guías · Ruta de prueba';
 const FIXTURES = fileURLToPath(new URL('../fixtures/', import.meta.url));
 
 test('expone la ruta original en el menú, sigue sus pasos y enlaza el siguiente tramo', (t) => {

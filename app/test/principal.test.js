@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as nodeFs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { arrancar, tomarCerrojo, MAX_LOCK_VIEJOS, idiomaDeWindows, idiomaDeLaApp, probarIA, guardarMotor } from '../src/principal.mjs';
+import { arrancar, tomarCerrojo, MAX_LOCK_VIEJOS, idiomaDeWindows, idiomaDeLaApp, probarIA, guardarMotor, guardarConfigParcial } from '../src/principal.mjs';
 import { lanzarBandeja, SCRIPT_BANDEJA, recortar, abrirRuta } from '../src/bandeja.mjs';
 import { leerPortapapeles } from '../src/navegador.mjs';
 import { ErrorRed } from '../src/actualizar/red.mjs';
@@ -22,8 +22,7 @@ import { POWERSHELL } from '../src/captura.mjs';
 import { infoProceso } from '../src/proceso.mjs';
 import { prepararAddOns } from '../src/instalacion.mjs';
 import { olvidarOpciones } from '../src/claude.mjs';
-import { TEXTOS_APP, textoBandejaMotor, textoMotorCorto, ERRORES, ERRORES_TATI } from '../src/textos.mjs';
-import { pedir } from '../src/tati/correo.mjs';
+import { TEXTOS_APP, textoBandejaMotor, textoMotorCorto, ERRORES } from '../src/textos.mjs';
 import { empaquetar } from '../src/actualizar/paquete.mjs';
 import { VERSION } from '../src/version.mjs';
 import { crearHistorial as crearHistorialComercio } from '../src/comercio/historial.mjs';
@@ -70,6 +69,8 @@ beforeEach(() => {
   h = preparar(n);
   process.env.SNF_DATOS = h.datos;
   process.env.SNF_ADDONS = h.addons;
+  process.env.SNF_AGY = join(h.base, 'no-hay-agy.exe');
+  process.env.SNF_T3 = join(h.base, 'no-hay-t3.cmd');
   process.env.SNF_CLAUDE = FALSO;
   process.env.SNF_CODEX = join(h.base, 'no-hay-codex.mjs');
   process.env.SNF_BASE = carpetaBase;
@@ -122,9 +123,9 @@ async function abrir(args = ARGS, mas = {}, entorno = process.env) {
 
 const buzon = (i) => readFileSync(join(h.addons, `SnetForever_R${String(i).padStart(3, '0')}`, 'buzon.lua'), 'utf8');
 
-// Una bandeja falsa: apunta lo que se le manda y deja a la prueba tocar el menú.
+// Una bandeja falsa: apunta lo que se le manda y deja a la prueba tocar el menú y la ventana.
 function bandejaFalsa() {
-  const f = { estados: [], globos: [], motores: [], entradas: [], inicios: [], cerebros: [], paradas: 0, alMenu: null };
+  const f = { estados: [], globos: [], motores: [], entradas: [], inicios: [], textos: [], uis: [], ventanasAbiertas: 0, paradas: 0, alMenu: null };
   f.lanzar = (opciones) => {
     f.alMenu = opciones.alMenu;
     return {
@@ -133,7 +134,10 @@ function bandejaFalsa() {
       entradas: (e) => f.entradas.push(e),
       motor: (v) => f.motores.push(v),
       inicio: (v) => f.inicios.push(v),
-      cerebro: (v) => f.cerebros.push(v), // S8: solo con el puente con TATI
+      textos: (m) => f.textos.push(m),
+      ui: (u) => f.uis.push(u),
+      actualizar: (u) => f.uis.push(u),
+      abrirVentana: () => { f.ventanasAbiertas++; },
 
       parar: async () => { f.paradas++; },
     };
@@ -363,7 +367,7 @@ test('sin ningún motor listo, la bandeja lo dice y el icono es de error', async
   const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar });
   await app.listo;
   const e = f.estados.at(-1);
-  assert.equal(e.texto, 'Ningún motor listo: Claude Code (sin sesión), ChatGPT/Codex (no instalado)');
+  assert.equal(e.texto, 'Ningún motor listo: AGY (no instalado), T3 Code (no instalado), Claude Code (sin sesión), ChatGPT/Codex (no instalado)');
   assert.equal(e.icono, 'error');
   assert.match(buzon(1), /claude\s*=\s*"sin_sesion"/);
 });
@@ -621,7 +625,8 @@ test('el idioma de la app sigue al del juego (textLocale de WTF\\Config.wtf) ant
 test('los textos de la bandeja están en es y en con las mismas claves', () => {
   const claves = (o) => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? claves(v).map((x) => `${k}.${x}`) : [k]));
   assert.deepEqual(claves(TEXTOS_APP.es).sort(), claves(TEXTOS_APP.en).sort());
-  assert.equal(TEXTOS_APP.es.menu.comprobar, 'Comprobar Claude Code / Codex');
+  assert.equal(TEXTOS_APP.es.menu.configurarMotores, 'Configurar motores…');
+  assert.equal(TEXTOS_APP.es.menu.comprobar, 'Comprobar motores de IA');
   assert.equal(TEXTOS_APP.es.menu.automatico, 'Automático');
   assert.equal(TEXTOS_APP.es.menu.codex, 'ChatGPT (Codex)');
 });
@@ -633,8 +638,8 @@ test('textoBandejaMotor: listo con versión, Codex, motor forzado sin sesión y 
   assert.equal(textoBandejaMotor({ motor: 'claude' }, est, 'en'), 'Engine: Claude Code ready (2.1.311)');
   assert.equal(textoBandejaMotor({ error: 'sin_sesion', motor: 'codex' }, { codex: { estado: 'sin_sesion' } }), 'Motor: ChatGPT (Codex): sin sesión');
   assert.equal(
-    textoBandejaMotor({ error: 'sin_motor' }, { claude: { estado: 'pago_por_uso' }, codex: NO }),
-    'Ningún motor listo: Claude Code (pago por uso), ChatGPT/Codex (no instalado)',
+    textoBandejaMotor({ error: 'sin_motor' }, { agy: NO, t3: NO, claude: { estado: 'pago_por_uso' }, codex: NO }),
+    'Ningún motor listo: AGY (no instalado), T3 Code (no instalado), Claude Code (pago por uso), ChatGPT/Codex (no instalado)',
   );
 });
 
@@ -768,11 +773,10 @@ test('bandeja.ps1 -Prueba escribe «listo» y «entradas_listas» (n ≥ 10) y s
   assert.equal(lineas.length, 2);
   assert.equal(lineas[1].t, 'entradas_listas');
   assert.ok(Number.isInteger(lineas[1].n) && lineas[1].n >= 10, JSON.stringify(lineas[1]));
-  // S8: sin el puente con TATI, el «Cerebro» y el complemento están ocultos y no cuentan: las mismas 23 de antes
-  assert.equal(lineas[1].n, 23, JSON.stringify(lineas[1]));
+  assert.equal(lineas[1].n, 26, JSON.stringify(lineas[1]));
 });
 
-// S8: con -PruebaMensajes (líneas JSON en base64), el -Prueba las aplica antes de contar.
+// Con -PruebaMensajes (líneas JSON en base64), el -Prueba las aplica antes de contar.
 function pruebaBandeja(mensajes, textos) {
   const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', SCRIPT_BANDEJA, '-Prueba'];
   if (textos) args.push('-Textos', Buffer.from(JSON.stringify(textos), 'utf8').toString('base64'));
@@ -783,22 +787,22 @@ function pruebaBandeja(mensajes, textos) {
   return r.stdout.split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
 }
 
-test('S8: bandeja.ps1: «cerebro» con visible enseña el submenú «Cerebro» (2 opciones) y el complemento; con false, vuelven a ocultarse', { skip: process.platform !== 'win32' }, () => {
-  const visible = pruebaBandeja([{ t: 'cerebro', visible: true, valor: 'tati' }], TEXTOS_APP.es.menu);
-  assert.deepEqual(visible.at(-1), { t: 'entradas_listas', n: 27 });
-  const oculto = pruebaBandeja([{ t: 'cerebro', visible: true, valor: 'tati' }, { t: 'cerebro', visible: false, valor: 'snetforever' }]);
-  assert.deepEqual(oculto.at(-1), { t: 'entradas_listas', n: 23 });
-  assert.deepEqual(pruebaBandeja([{ t: 'motor', valor: 'claude' }], TEXTOS_APP.en.menu).at(-1), { t: 'entradas_listas', n: 23 });
+test('bandeja.ps1: el submenú Motor lista los 4 motores + Automático y soporta textos en vivo sin TATI', { skip: process.platform !== 'win32' }, () => {
+  const es = pruebaBandeja([{ t: 'motor', valor: 'agy' }], TEXTOS_APP.es.menu);
+  assert.equal(es.at(-1).n, 26);
+  assert.equal(es.at(-1).configurar, TEXTOS_APP.es.menu.configurarMotores);
+  const en = pruebaBandeja([{ t: 'textos', menu: TEXTOS_APP.en.menu }, { t: 'motor', valor: 't3' }], TEXTOS_APP.es.menu);
+  assert.equal(en.at(-1).n, 26);
+  assert.equal(en.at(-1).configurar, TEXTOS_APP.en.menu.configurarMotores);
 });
 
-test('S8: bandeja.ps1 es solo ASCII y el puente con TATI no se ve hasta el mensaje «cerebro»', () => {
+test('bandeja.ps1 es solo ASCII y no contiene restos del puente con TATI', () => {
   const ps1 = readFileSync(SCRIPT_BANDEJA);
   assert.ok(ps1.every((b) => b < 0x80), 'solo ASCII');
   const texto = ps1.toString('latin1');
-  assert.match(texto, /\$itemCerebro\.Visible = \$false/);
-  assert.match(texto, /\$itemComplemento\.Visible = \$false/);
-  assert.match(texto, /accion = 'complemento_tati'/);
-  assert.match(texto, /accion = 'cerebro'; valor = /);
+  assert.doesNotMatch(texto, /cerebro|complemento_tati|puenteTati/i);
+  assert.match(texto, /configurarMotores/);
+  assert.match(texto, /accion = 'abrir_ventana'/);
 });
 
 test('bandeja.ps1 -Prueba con textos: el menú los usa (sin errores)', { skip: process.platform !== 'win32' }, () => {
@@ -908,17 +912,17 @@ test('abrirRuta: carpeta con /root,"<ruta>" y archivo con /select, con comillas 
   assert.deepEqual(llamadas[1].args, ['/select,"C:\\Datos, con coma\\registro.log"']);
 });
 
-test('los textos P6 mandan a «Comprobar Claude Code / Codex», como el menú', () => {
+test('los textos P6 mandan a «Comprobar motores de IA», como el menú', () => {
   for (const idioma of ['es', 'en']) {
     const etiqueta = TEXTOS_APP[idioma].menu.comprobar;
-    for (const tabla of [ERRORES[idioma]]) { // las de Codex no nombran a Claude (otra prueba)
+    for (const tabla of [ERRORES[idioma]]) {
       for (const [k, texto] of Object.entries(tabla)) {
         if (/Comprobar|Check /.test(texto)) assert.ok(texto.includes(etiqueta), `${idioma}.${k}: ${texto}`);
       }
     }
   }
-  assert.ok(ERRORES.es.sin_sesion.includes('«Comprobar Claude Code / Codex»'));
-  assert.ok(ERRORES.en.sin_sesion.includes('"Check Claude Code / Codex"'));
+  assert.ok(ERRORES.es.sin_sesion.includes('«Comprobar motores de IA»'));
+  assert.ok(ERRORES.en.sin_sesion.includes('"Check AI engines"'));
 });
 
 test('el tooltip con ningún motor listo empieza por los dos motores en forma corta y cabe en 63', async () => {
@@ -927,7 +931,7 @@ test('el tooltip con ningún motor listo empieza por los dos motores en forma co
   const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar });
   await app.listo;
   const tip = f.estados.at(-1).tooltip;
-  assert.equal(tip, 'Claude: sin sesión · Codex: no instalado');
+  assert.equal(tip, 'Ningún motor de IA listo');
   assert.ok(tip.length <= 63);
   const peor = textoMotorCorto({ error: 'sin_motor' }, { claude: { estado: 'desconocido' }, codex: { estado: 'desconocido' } });
   assert.ok(peor.length <= 63, peor);
@@ -1596,7 +1600,7 @@ test('tarea 13: la línea «entradas» dice avisos: 3 con el fixture de WTF; «a
   b.alMenu('avisos');
   await hasta(() => b.entradas.at(-1).avisos === 0);
   assert.equal(urls.length, 1);
-  assert.ok(urls[0].url.startsWith('https://github.com/alvarezalain262-create/SnetForever/issues/new?title='), urls[0].url);
+  assert.ok(urls[0].url.startsWith('https://github.com/Davlain-Projects/SnetForever/issues/new?title='), urls[0].url);
   assert.equal(JSON.parse(readFileSync(join(h.datos, 'avisos-enviados.json'), 'utf8')).enviados.length, 3);
   b.alMenu('avisos'); // sin pendientes no se abre nada
   await esperar(30);
@@ -1670,24 +1674,20 @@ test('lanzarBandeja: entradas() manda la línea F5 (y se repite al relanzar); la
   await b.parar();
 });
 
-test('S8: lanzarBandeja: cerebro() manda la línea «cerebro» (y se repite al relanzar); «cerebro» y «complemento_tati» llegan a alMenu', async () => {
+test('lanzarBandeja: actualizar()/ui() manda el estado a la ventana (y se repite al relanzar); acciones de la ventana llegan a alMenu', async () => {
   const hijos = [];
   const menus = [];
   const b = lanzarBandeja({ lanzar: () => { const x = hijoFalso(); hijos.push(x); return x; }, esperas: [5], alMenu: (a, v) => menus.push([a, v]) });
-  b.cerebro({ visible: true, valor: 'tati' });
+  b.actualizar({ idioma: 'es', motorElegido: 'agy' });
   await esperar(20);
-  assert.deepEqual(hijos[0].escrito[0], { t: 'cerebro', visible: true, valor: 'tati' });
-  b.cerebro({ visible: 'si', valor: 'otro' });
+  assert.deepEqual(hijos[0].escrito[0], { t: 'ui', datos: { idioma: 'es', motorElegido: 'agy' } });
+  hijos[0].stdout.write('{"t":"ui","accion":"cambiar_idioma","valor":"en"}\n{"t":"menu","accion":"abrir_ventana"}\n');
   await esperar(20);
-  assert.deepEqual(hijos[0].escrito[1], { t: 'cerebro', visible: false, valor: 'snetforever' }, 'solo true enseña; otro valor = snetforever');
-  b.cerebro({ visible: true, valor: 'snetforever' });
-  hijos[0].stdout.write('{"t":"menu","accion":"cerebro","valor":"tati"}\n{"t":"menu","accion":"complemento_tati"}\n');
-  await esperar(20);
-  assert.deepEqual(menus, [['cerebro', 'tati'], ['complemento_tati', undefined]]);
+  assert.deepEqual(menus, [['cambiar_idioma', 'en'], ['abrir_ventana', undefined]]);
   hijos[0].emit('close', 1);
   await hasta(() => hijos.length === 2);
   await esperar(20);
-  assert.deepEqual(hijos[1].escrito.at(-1), { t: 'cerebro', visible: true, valor: 'snetforever' });
+  assert.deepEqual(hijos[1].escrito.at(-1), { t: 'ui', datos: { idioma: 'es', motorElegido: 'agy' } });
   await b.parar();
 });
 
@@ -2563,298 +2563,290 @@ test('biblioteca: tras recargarBase() bien hecho, el índice se rehace con la ba
   await hasta(() => indice.actualizaciones === 2);
 });
 
-// ---------- S8: el puente con TATI (solo con puenteTati.activo: true) ----------
+// ---------- Ventana de configuración, idioma en vivo, 4 motores y T3 Code ----------
 
-// Un cerebro de pega (lo que da crearCerebro): comprobar() da `f.siguiente` y lo recuerda como último.
-function cerebroFalso(siguiente = 'desconocido') {
-  const f = { siguiente, estado: 'desconocido', comprobaciones: 0, opciones: null };
-  f.crear = (opciones) => {
-    f.opciones = opciones;
-    return {
-      turno: async () => ({ ok: false, tipo: 'tati_cerrada', detalle: '', motor: 'tati' }),
-      comprobar: async () => { f.comprobaciones++; f.estado = f.siguiente; return f.estado; },
-      ultimo: () => f.estado,
-    };
-  };
-  return f;
-}
-const conPuente = (extra = {}) => {
-  mkdirSync(h.datos, { recursive: true });
-  writeFileSync(join(h.datos, 'config.json'), JSON.stringify({ puenteTati: { activo: true, ...extra } }));
-};
 const configLeida = () => JSON.parse(readFileSync(join(h.datos, 'config.json'), 'utf8'));
-const PEDIR_RAPIDO = { acuseMs: 3000, tiempoMs: 5000 };
 
-test('S8: sin puenteTati (o sin activo: true exacto) nada nuevo: ni «Cerebro», ni puente-tati, ni latido; sus acciones no hacen nada', async () => {
-  for (const config of [null, { puenteTati: { activo: 'true', cerebro: 'tati' } }, { puenteTati: { cerebro: 'tati' } }]) {
-    mkdirSync(h.datos, { recursive: true });
-    if (config) writeFileSync(join(h.datos, 'config.json'), JSON.stringify(config));
-    const f = bandejaFalsa();
-    const cerebro = cerebroFalso('ok');
-    const abiertas = [];
-    const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, crearCerebro: cerebro.crear, abrir: (r) => abiertas.push(r) });
-    await app.listo;
-    assert.deepEqual(f.cerebros, [], 'sin el puente, a la bandeja no se le manda «cerebro»');
-    assert.equal(cerebro.opciones, null, 'no se crea el cerebro');
-    assert.doesNotMatch(buzon(1), /latido/);
-    assert.match(buzon(1), /motorNombre\s*=\s*"claude"/);
-    assert.equal(f.estados.at(-1).texto, 'Motor: Claude Code listo (2.1.311)');
-    f.alMenu('cerebro', 'tati');
-    f.alMenu('complemento_tati');
-    f.alMenu('comprobar');
-    await esperar(150);
-    assert.equal(existsSync(join(h.datos, 'puente-tati')), false, JSON.stringify(config));
-    assert.equal(existsSync(join(h.datos, 'tati')), false);
-    assert.deepEqual(abiertas, []);
-    assert.equal(cerebro.comprobaciones, 0);
-    if (config) assert.deepEqual(configLeida(), config, 'config.json no cambia');
-    else assert.equal(existsSync(join(h.datos, 'config.json')), false);
-    await app.parar();
-  }
+test('idiomaDeLaApp: config.idioma (es|en) manda tras SNF_IDIOMA y antes de Config.wtf y Windows', () => {
+  const addons = 'E:\\wow\\World of Warcraft\\_forever_\\Interface\\AddOns';
+  const leerEs = () => 'SET textLocale "esMX"\n';
+  const leerEn = () => 'SET textLocale "enUS"\n';
+  assert.equal(idiomaDeLaApp({ env: {}, config: { addons, idioma: 'en' }, leer: leerEs }), 'en');
+  assert.equal(idiomaDeLaApp({ env: {}, config: { addons, idioma: 'es' }, leer: leerEn }), 'es');
+  assert.equal(idiomaDeLaApp({ env: { SNF_IDIOMA: 'es' }, config: { addons, idioma: 'en' }, leer: leerEn }), 'es');
+  assert.equal(idiomaDeLaApp({ env: {}, config: { addons, idioma: 'auto' }, leer: leerEs }), 'es');
 });
 
-test('S8: con el puente, la bandeja enseña «Cerebro» (IA de SnetForever), el buzón lleva latido y elegir TATI lo guarda y se publica con motorNombre tati', async () => {
-  conPuente();
-  const f = bandejaFalsa();
-  const cerebro = cerebroFalso('desconocido');
-  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, crearCerebro: cerebro.crear });
-  await app.listo;
-  assert.deepEqual(f.cerebros.at(-1), { visible: true, valor: 'snetforever' });
-  assert.equal(cerebro.opciones.carpeta, join(h.datos, 'puente-tati'));
-  assert.match(buzon(1), /latido\s*=\s*true/);
-  assert.match(buzon(1), /motorNombre\s*=\s*"claude"/);
-  assert.equal(f.estados.at(-1).texto, 'Motor: Claude Code listo (2.1.311)', 'con la IA de SnetForever, la línea de siempre');
-  assert.equal(cerebro.comprobaciones, 0, 'con la IA de SnetForever no se pregunta a TATI');
-
-  f.alMenu('cerebro', 'tati');
-  await hasta(() => /motorNombre\s*=\s*"tati"/.test(buzon(1)));
-  assert.deepEqual(configLeida().puenteTati, { activo: true, cerebro: 'tati' });
-  assert.deepEqual(f.cerebros.at(-1), { visible: true, valor: 'tati' });
-  await hasta(() => f.estados.at(-1).texto === 'Cerebro: TATI (no responde)');
-  assert.ok(cerebro.comprobaciones >= 1);
-  assert.match(buzon(1), /[^a-zA-Z]motor\s*=\s*"desconocido"/);
-  assert.equal(f.estados.at(-1).icono, 'aviso');
-
-  // «Comprobar» también pregunta a TATI: conectada, la línea lo dice y el buzón se vuelve a publicar con motor ok
-  cerebro.siguiente = 'ok';
-  f.alMenu('comprobar');
-  await hasta(() => f.estados.at(-1).texto === 'Cerebro: TATI (conectada)');
-  await hasta(() => /[^a-zA-Z]motor\s*=\s*"ok"/.test(buzon(1)));
-  assert.equal(f.estados.at(-1).icono, 'ok');
-  assert.equal(f.estados.at(-1).tooltip, 'Cerebro: TATI (conectada)');
-
-  // un valor que no es de los dos no hace nada; volver a la IA de SnetForever
-  f.alMenu('cerebro', 'rara');
-  f.alMenu('cerebro', 'snetforever');
-  await hasta(() => /motorNombre\s*=\s*"claude"/.test(buzon(1)));
-  assert.deepEqual(configLeida().puenteTati, { activo: true, cerebro: 'snetforever' });
-  await hasta(() => f.estados.at(-1).texto === 'Motor: Claude Code listo (2.1.311)');
-});
-
-test('S8: con el cerebro TATI, se pregunta a TATI al arrancar y cada rato (cada 30 min, con los motores)', async () => {
-  conPuente({ cerebro: 'tati' });
-  const f = bandejaFalsa();
-  const cerebro = cerebroFalso('ok');
-  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, crearCerebro: cerebro.crear, intervalos: { motores: 40 } });
-  await app.listo;
-  await hasta(() => cerebro.comprobaciones >= 1);
-  assert.deepEqual(f.cerebros.at(-1), { visible: true, valor: 'tati' });
-  await hasta(() => f.estados.at(-1).texto === 'Cerebro: TATI (conectada)');
-  await hasta(() => /motorNombre\s*=\s*"tati"/.test(buzon(1)) && /[^a-zA-Z]motor\s*=\s*"ok"/.test(buzon(1)));
-  const antes = cerebro.comprobaciones;
-  await hasta(() => cerebro.comprobaciones >= antes + 2);
-});
-
-test('S8: en inglés la línea es «Brain: TATI (…)» y los textos del menú son los de los errores de TATI', async () => {
-  for (const idioma of ['es', 'en']) {
-    const m = TEXTOS_APP[idioma].menu;
-    for (const k of ['cerebro', 'cerebroSnetforever', 'cerebroTati', 'complementoTati']) assert.ok(typeof m[k] === 'string' && m[k] !== '', `${idioma}.menu.${k}`);
-    for (const k of ['ok', 'desconocido']) assert.ok(TEXTOS_APP[idioma].cerebroTati[k], `${idioma}.cerebroTati.${k}`);
-    for (const k of ['complementoListo', 'complementoFallo', 'cerebroNoGuardado']) assert.ok(TEXTOS_APP[idioma][k], `${idioma}.${k}`);
-  }
-  assert.deepEqual([TEXTOS_APP.es.menu.cerebro, TEXTOS_APP.es.menu.cerebroSnetforever, TEXTOS_APP.es.menu.cerebroTati, TEXTOS_APP.es.menu.complementoTati],
-    ['Cerebro', 'IA de SnetForever', 'TATI', 'Preparar el complemento para TATI']);
-  assert.deepEqual(TEXTOS_APP.es.cerebroTati, { ok: 'Cerebro: TATI (conectada)', desconocido: 'Cerebro: TATI (no responde)' });
-  assert.equal(TEXTOS_APP.en.menu.cerebroSnetforever, 'SnetForever AI');
-  assert.ok(ERRORES_TATI.en.tati_cerrada.includes(`"${TEXTOS_APP.en.menu.cerebroSnetforever}"`));
-  assert.ok(ERRORES_TATI.es.tati_cerrada.includes(`«${TEXTOS_APP.es.menu.cerebroSnetforever}»`));
-  assert.match(ERRORES_TATI.en.tati_cerrada, new RegExp(TEXTOS_APP.en.menu.cerebro, 'i'));
-  assert.deepEqual(TEXTOS_APP.en.cerebroTati, { ok: 'Brain: TATI (connected)', desconocido: 'Brain: TATI (not responding)' });
-
-  conPuente({ cerebro: 'tati' });
-  const f = bandejaFalsa();
-  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, crearCerebro: cerebroFalso('desconocido').crear }, { ...process.env, SNF_IDIOMA: 'en' });
-  await app.listo;
-  await hasta(() => f.estados.at(-1).texto === 'Brain: TATI (not responding)');
-});
-
-test('S8: «Preparar el complemento para TATI» genera la carpeta (con node y el SnetForever.vbs) y la abre; la de antes va a la cuarentena', async () => {
-  conPuente();
-  const f = bandejaFalsa();
-  const abiertas = [];
-  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, crearCerebro: cerebroFalso().crear, abrir: (r) => abiertas.push(r) });
-  await app.listo;
-  const g = globosNuevos(f);
-  f.alMenu('complemento_tati');
-  const carpeta = join(h.datos, 'tati', 'complemento-snetforever');
-  await hasta(() => abiertas.length === 1);
-  assert.deepEqual(abiertas, [carpeta]);
-  const mcp = JSON.parse(readFileSync(join(carpeta, '.mcp.json'), 'utf8')).mcpServers.snetforever;
-  assert.equal(mcp.env.SNF_DATOS, h.datos);
-  assert.match(mcp.env.SNF_LANZADOR, /\\SnetForever\.vbs$/);
-  assert.equal(mcp.command, process.execPath);
-  assert.equal(JSON.parse(readFileSync(join(carpeta, 'herramientas.json'), 'utf8')).length, 14, 'las once de antes, instrucciones, guardar_guia y abrir_guia');
-  await g.espera(1);
-  assert.equal(g.textos()[0], TEXTOS_APP.es.complementoListo);
-  f.alMenu('complemento_tati');
-  await hasta(() => abiertas.length === 2);
+test('guardarConfigParcial: actualiza claves de forma atómica y aparta una config rota a la cuarentena', async () => {
+  mkdirSync(h.datos, { recursive: true });
+  writeFileSync(join(h.datos, 'config.json'), '{rota');
+  await guardarConfigParcial(h.datos, { idioma: 'en', agy: { modelo: 'gemini-3' } }, { entorno: process.env });
+  assert.deepEqual(configLeida(), { idioma: 'en', agy: { modelo: 'gemini-3' } });
   const q = join(h.datos, 'cuarentena');
-  assert.ok(readdirSync(q).some((d) => readdirSync(join(q, d)).includes('complemento-snetforever')), 'la de antes está en la cuarentena');
+  const dentro = readdirSync(q).flatMap((d) => readdirSync(join(q, d)));
+  assert.ok(dentro.includes('config.json'));
+  await guardarConfigParcial(h.datos, { motor: 'agy', idioma: undefined }, { entorno: process.env });
+  assert.deepEqual(configLeida(), { agy: { modelo: 'gemini-3' }, motor: 'agy' });
 });
 
-test('S8: si no se puede generar el complemento, un globo y nada abierto; el registro solo lleva el código', async () => {
-  conPuente();
+test('cambiar_idioma en la ventana guarda config.idioma y actualiza textos del menú y de la UI en vivo', async () => {
   const f = bandejaFalsa();
-  const abiertas = [];
-  const generarComplemento = () => { throw Object.assign(new Error('C:\\secreta\\ruta'), { code: 'EACCES' }); };
-  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, crearCerebro: cerebroFalso().crear, abrir: (r) => abiertas.push(r), generarComplemento });
+  const envSinIdioma = { ...process.env };
+  delete envSinIdioma.SNF_IDIOMA;
+  mkdirSync(h.datos, { recursive: true });
+  writeFileSync(join(h.datos, 'config.json'), JSON.stringify({ idioma: 'es' }));
+  const app = await abrir(['--sin-captura', '--abrir-ajustes'], { lanzarBandeja: f.lanzar }, envSinIdioma);
   await app.listo;
-  const g = globosNuevos(f);
-  f.alMenu('complemento_tati');
-  await g.espera(1);
-  assert.equal(g.textos()[0], TEXTOS_APP.es.complementoFallo);
-  assert.deepEqual(abiertas, []);
-  assert.match(registroLog(), /complemento para TATI: no se pudo preparar \(EACCES\)/);
-  assert.doesNotMatch(registroLog(), /secreta/);
+  assert.equal(f.ventanasAbiertas, 1);
+  assert.equal(f.uis.at(-1).idiomaEfectivo, 'es');
+  assert.equal(f.uis.at(-1).textos.guardarBtn, TEXTOS_APP.es.ui.guardarBtn);
+
+  f.alMenu('cambiar_idioma', 'en');
+  await hasta(() => f.textos.length >= 1);
+  assert.equal(configLeida().idioma, 'en');
+  assert.equal(f.textos.at(-1).configurarMotores, TEXTOS_APP.en.menu.configurarMotores);
+  assert.equal(f.uis.at(-1).idiomaEfectivo, 'en');
+  assert.equal(f.uis.at(-1).textos.guardarBtn, TEXTOS_APP.en.ui.guardarBtn);
+  assert.match(f.estados.at(-1).texto, /^Engine:/);
+
+  f.alMenu('cambiar_idioma', 'auto');
+  await hasta(() => f.uis.at(-1).idioma === 'auto');
+  assert.equal('idioma' in configLeida(), false);
 });
 
-test('S8: al arrancar, los relevo-<pid>.* de relevos que ya no viven van a la cuarentena (los vivos y lo demás se quedan)', async () => {
-  conPuente();
-  const puente = join(h.datos, 'puente-tati');
-  mkdirSync(puente, { recursive: true });
-  const nombres = ['relevo-111.pedido.json', 'relevo-111.respuesta.json', 'relevo-222.pedido.json', 'relevo-222.respuesta.json',
-    'relevo-222.respuesta.json.tmp', 'tati.pedido.json', 'relevo-x.pedido.json'];
-  for (const nombre of nombres) writeFileSync(join(puente, nombre), '{}');
-  const preguntados = [];
-  const pidVivo = (pid) => { preguntados.push(pid); return pid === 111; };
-  const app = await abrir(ARGS, { crearCerebro: cerebroFalso().crear, pidVivo });
-  await app.listo;
-  assert.deepEqual(readdirSync(puente).sort(), ['relevo-111.pedido.json', 'relevo-111.respuesta.json', 'relevo-x.pedido.json', 'tati.pedido.json']);
-  const q = join(h.datos, 'cuarentena');
-  const apartados = readdirSync(q).flatMap((d) => readdirSync(join(q, d)));
-  assert.deepEqual(apartados.filter((n) => n.startsWith('relevo-')).sort(), ['relevo-222.pedido.json', 'relevo-222.respuesta.json', 'relevo-222.respuesta.json.tmp']);
-  assert.deepEqual([...new Set(preguntados)].sort(), [111, 222]);
-});
-
-// Revisión final (M2): los relevos que se cierran con la app abierta también se apartan, cada 30 minutos (el temporizador
-// de los motores), salvo el canal que tiene un pedido en curso (la vuelta de atender aún escribirá su respuesta).
-test('M2 (revisión final): cada 30 minutos también se apartan los relevos muertos, salvo el que tiene un pedido en curso', async () => {
-  conPuente();
-  const puente = join(h.datos, 'puente-tati');
-  mkdirSync(puente, { recursive: true });
-  let manejar = null;
-  const atender = (carpeta, patron, fn) => { manejar = fn; return { parar: async () => {} }; };
-  let soltar = null;
-  const crearAcciones = () => ({ definiciones: () => [], ejecutar: () => new Promise((r) => { soltar = r; }) });
-  const app = await abrir(ARGS, { crearCerebro: cerebroFalso().crear, crearAcciones, atender, pidVivo: () => false, intervalos: { motores: 40 } });
-  await app.listo;
-  const enCurso = manejar('relevo-333', { tipo: 'herramienta', nombre: 'escribir_chat', argumentos: { texto: 'hola' } });
-  await hasta(() => soltar !== null);
-  for (const n of ['relevo-333.pedido.json', 'relevo-333.respuesta.json', 'relevo-444.pedido.json', 'relevo-444.respuesta.json']) {
-    writeFileSync(join(puente, n), '{}');
-  }
-  await hasta(() => !readdirSync(puente).includes('relevo-444.pedido.json'));
-  await esperar(150); // unas cuantas vueltas más del temporizador
-  assert.deepEqual(readdirSync(puente).filter((n) => n.startsWith('relevo-')).sort(), ['relevo-333.pedido.json', 'relevo-333.respuesta.json']);
-  soltar({ ok: true });
-  assert.deepEqual(await enCurso, { estado: 'hecho', resultado: { ok: true } });
-  await hasta(() => !readdirSync(puente).some((n) => n.startsWith('relevo-')));
-  const q = join(h.datos, 'cuarentena');
-  const apartados = readdirSync(q).flatMap((d) => readdirSync(join(q, d))).filter((n) => n.startsWith('relevo-')).sort();
-  assert.deepEqual(apartados, ['relevo-333.pedido.json', 'relevo-333.respuesta.json', 'relevo-444.pedido.json', 'relevo-444.respuesta.json']);
-});
-
-test('S8: la app atiende los relevo-<pid> con acciones.ejecutar (el juego, de la captura) y deja de atenderlos al salir', async () => {
-  conPuente();
-  const app = await abrir(['--sin-bandeja'], { crearCerebro: cerebroFalso().crear, lanzarCaptura: capturaCon(false) });
-  await app.listo;
-  const puente = join(h.datos, 'puente-tati');
-  const r = await pedir(puente, 'relevo-4321', { tipo: 'herramienta', nombre: 'estado_juego', argumentos: {} }, PEDIR_RAPIDO);
-  assert.equal(r.estado, 'hecho', JSON.stringify(r));
-  assert.equal(r.resultado.conocido, false);
-  assert.equal(r.resultado.juego, 'cerrado', 'el juego cerrado sale de la captura');
-  const pines = await pedir(puente, 'relevo-4321', { tipo: 'herramienta', nombre: 'poner_pines', argumentos: { marcas: ['B:1'] } }, PEDIR_RAPIDO);
-  assert.deepEqual(pines.resultado, { error: 'juego_cerrado' });
-  const otra = await pedir(puente, 'relevo-4321', { tipo: 'herramienta', nombre: 'no_existe', argumentos: {} }, PEDIR_RAPIDO);
-  assert.deepEqual(otra.resultado, { error: 'herramienta_desconocida' });
-  const mala = await pedir(puente, 'relevo-4321', { tipo: 'otra' }, PEDIR_RAPIDO);
-  assert.deepEqual([mala.estado, mala.tipo], ['error', 'fallo']);
-  // el canal de TATI (tati) no es de un relevo: la app no lo atiende
-  const ajeno = await pedir(puente, 'tati', { tipo: 'estado' }, { acuseMs: 700, tiempoMs: 1000 });
-  assert.equal(ajeno.tipo, 'sin_acuse');
-  await app.parar();
-  const tarde = await pedir(puente, 'relevo-4321', { tipo: 'herramienta', nombre: 'estado_juego', argumentos: {} }, { acuseMs: 800, tiempoMs: 1000 });
-  assert.equal(tarde.tipo, 'sin_acuse', 'tras salir ya no se atiende');
-});
-
-test('S8: un fallo de acciones.ejecutar se contesta «fallo» y el canal sigue atendiendo', async () => {
-  conPuente();
-  let lanzar = true;
-  let opciones = null;
-  const crearAcciones = (op) => {
-    opciones = op;
-    return {
-      definiciones: () => [],
-      ejecutar: async (nombre) => {
-        if (lanzar) throw new Error('C:\\secreta');
-        return { nombre };
-      },
-    };
+test('guardar_config_motores guarda rutas/modelos de los 4 motores preservando subclaves y recomprueba', async () => {
+  mkdirSync(h.datos, { recursive: true });
+  writeFileSync(join(h.datos, 'config.json'), JSON.stringify({ addons: h.addons, codex: { rapido: 'o4-mini' } }));
+  const f = bandejaFalsa();
+  const llamadas = [];
+  const comprobar = {
+    agy: async () => { llamadas.push('agy'); return { estado: 'ok', version: '1.5.20', modelos: ['gemini-3-pro'] }; },
+    t3: async () => { llamadas.push('t3'); return { estado: 'sin_vincular', version: '0.9.0' }; },
+    claude: async () => { llamadas.push('claude'); return OK; },
+    codex: async () => { llamadas.push('codex'); return NO; },
   };
-  const app = await abrir(ARGS, { crearCerebro: cerebroFalso().crear, crearAcciones });
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar });
   await app.listo;
-  assert.equal(typeof opciones.juegoAbierto, 'function');
-  assert.equal(opciones.datos, h.datos);
-  assert.equal(opciones.nucleo, app.nucleo);
-  // guardar_guia reindexa con el índice de la app (el mismo que vigila la carpeta de guías)
-  assert.equal(typeof opciones.biblioteca, 'function');
-  assert.equal(opciones.biblioteca(), app.biblioteca);
-  const puente = join(h.datos, 'puente-tati');
-  const r = await pedir(puente, 'relevo-77', { tipo: 'herramienta', nombre: 'estado_juego', argumentos: {} }, PEDIR_RAPIDO);
-  assert.deepEqual([r.estado, r.tipo], ['error', 'fallo']);
-  assert.equal(JSON.stringify(r).includes('secreta'), false);
-  lanzar = false;
-  const bien = await pedir(puente, 'relevo-77', { tipo: 'herramienta', nombre: 'estado_juego', argumentos: {} }, PEDIR_RAPIDO);
-  assert.deepEqual(bien.resultado, { nombre: 'estado_juego' });
+  const antes = llamadas.length;
+
+  f.alMenu('guardar_config_motores', {
+    agy: { ruta: 'C:\\tools\\agy.exe', modelo: 'gemini-3-pro' },
+    t3: { ruta: '', baseDir: '~/.t3', proyecto: 'C:\\proj', proveedor: 'openai', modelo: 'gpt-5' },
+    claude: { ruta: 'C:\\tools\\claude.exe', modelo: 'claude-opus-5-5' },
+    codex: { ruta: 'C:\\tools\\codex.cmd', modelo: 'gpt-6.2-sol' },
+  });
+  await hasta(() => llamadas.length >= antes + 4);
+  const cfg = configLeida();
+  assert.deepEqual(cfg.agy, { ruta: 'C:\\tools\\agy.exe', modelo: 'gemini-3-pro' });
+  assert.deepEqual(cfg.t3, { baseDir: '~/.t3', proyecto: 'C:\\proj', proveedor: 'openai', modelo: 'gpt-5' });
+  assert.deepEqual(cfg.claude, { ruta: 'C:\\tools\\claude.exe', modelo: 'claude-opus-5-5' });
+  assert.deepEqual(cfg.codex, { rapido: 'o4-mini', ruta: 'C:\\tools\\codex.cmd', modelo: 'gpt-6.2-sol' });
+  const ultimoUi = f.uis.at(-1);
+  assert.equal(ultimoUi.banner.tipo, 'ok');
+  assert.equal(ultimoUi.motorActivo, 'agy');
+  assert.equal(ultimoUi.juego.texto, 'Juego: cerrado');
+  assert.equal(ultimoUi.motores.claude.modelo, 'claude-opus-5-5');
+  assert.ok(Array.isArray(ultimoUi.motores.claude.catalogoModelos) && ultimoUi.motores.claude.catalogoModelos.length > 0);
+  assert.equal(ultimoUi.motores.codex.modelo, 'gpt-6.2-sol');
+  assert.ok(Array.isArray(ultimoUi.motores.codex.catalogoModelos) && ultimoUi.motores.codex.catalogoModelos.length > 0);
+  assert.doesNotMatch(ultimoUi.motores.agy.motivo, /\)\)/);
 });
 
-// ---------- S8, ronda 1: el canal de los relevos desde el arranque ----------
+test('vincular_t3 guarda config.t3, invoca vincularT3, enseña banner bilingüe y recomprueba', async () => {
+  const f = bandejaFalsa();
+  const llamadasT3 = [];
+  let vinculado = false;
+  const comprobar = {
+    agy: async () => NO,
+    t3: async () => (vinculado ? { estado: 'ok', version: '0.9.1', vinculado: true } : { estado: 'sin_vincular', version: '0.9.1' }),
+    claude: async () => NO,
+    codex: async () => NO,
+  };
+  const vincularT3 = async (opts) => {
+    llamadasT3.push(opts);
+    vinculado = true;
+    return { ok: true, proyecto: opts.configT3.proyecto || 'SnetForever', salida: 'linked' };
+  };
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar, vincularT3 });
+  await app.listo;
+  assert.equal(f.uis.at(-1).motores.t3.estado, 'sin_vincular');
 
-test('S8 (ronda 1): sin núcleo todavía (AddOns sin saber), los relevos reciben acuse y app_preparandose', async () => {
-  conPuente();
-  const app = await abrir(ARGS, { crearCerebro: cerebroFalso().crear }, { ...process.env, SNF_ADDONS: join(h.base, 'no-existe') });
-  const puente = join(h.datos, 'puente-tati');
-  const r = await pedir(puente, 'relevo-4321', { tipo: 'herramienta', nombre: 'estado_juego', argumentos: {} }, PEDIR_RAPIDO);
-  assert.equal(r.estado, 'hecho', JSON.stringify(r));
-  assert.deepEqual(r.resultado, { error: 'app_preparandose' });
-  assert.equal(app.nucleo, null, 'el núcleo sigue sin crearse');
+  f.alMenu('vincular_t3', { ruta: '', baseDir: '~/.t3', proyecto: 'C:\\snf-work', proveedor: '', modelo: '' });
+  await hasta(() => f.uis.at(-1).motores.t3.estado === 'ok');
+  assert.equal(llamadasT3.length, 1);
+  assert.equal(configLeida().t3.baseDir, '~/.t3');
+  assert.equal(configLeida().t3.proyecto, 'C:\\snf-work');
+  assert.equal(f.uis.at(-1).banner.tipo, 'ok');
+  assert.match(f.uis.at(-1).banner.texto, /C:\\snf-work/);
 });
 
-test('S8 (ronda 1): cerrándose, un pedido de un relevo da app_cerrandose sin llamar a ejecutar', async () => {
-  conPuente();
-  let manejar = null;
-  let paradas = 0;
-  const atender = (carpeta, patron, fn) => { manejar = fn; return { parar: async () => { paradas++; } }; };
-  const ejecutadas = [];
-  const crearAcciones = () => ({ definiciones: () => [], ejecutar: async (nombre) => { ejecutadas.push(nombre); return { ok: true }; } });
-  const app = await abrir(ARGS, { crearCerebro: cerebroFalso().crear, crearAcciones, atender });
+test('probar_ia_ventana y cambiar_auto_actualizar actualizan el banner y config.actualizaciones.auto', async () => {
+  const f = bandejaFalsa();
+  const preguntas = [];
+  let comprobacionesAgy = 0;
+  const motor = {
+    elegirMotor: () => ({ motor: 'agy', modelo: 'haiku', esfuerzo: null }),
+    preguntar: async (opts) => {
+      preguntas.push(opts);
+      return { ok: true, texto: 'OK', ms: 1450, motor: 'agy' };
+    },
+  };
+  const comprobar = {
+    agy: async () => { comprobacionesAgy++; return { estado: 'ok', version: '1.5.20' }; },
+    t3: async () => NO,
+    claude: async () => NO,
+    codex: async () => NO,
+  };
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar, motor });
   await app.listo;
-  const pedido = { tipo: 'herramienta', nombre: 'escribir_chat', argumentos: { texto: 'hola' } };
-  assert.deepEqual(await manejar('relevo-9', pedido), { estado: 'hecho', resultado: { ok: true } });
-  await app.parar();
-  assert.equal(paradas, 1, 'al salir se para el canal');
-  assert.deepEqual(await manejar('relevo-9', pedido), { estado: 'hecho', resultado: { error: 'app_cerrandose' } });
-  assert.deepEqual(ejecutadas, ['escribir_chat'], 'cerrándose no se ejecuta');
+  const antesComp = comprobacionesAgy;
+
+  f.alMenu('probar_ia_ventana');
+  await hasta(() => f.uis.at(-1).banner?.tipo === 'ok');
+  assert.equal(comprobacionesAgy, antesComp, 'reutiliza estado.estados sin recomprobar si el motor ya está ok');
+  assert.equal(preguntas[0].pj, '__prueba_ui__');
+  assert.match(f.uis.at(-1).banner.texto, /AGY \(Antigravity\)/);
+  assert.match(f.uis.at(-1).banner.texto, /1,4 s/);
+  assert.match(f.uis.at(-1).banner.texto, /tiempo total del agente/);
+  assert.match(f.uis.at(-1).banner.texto, /OK/);
+
+  f.alMenu('cambiar_auto_actualizar', false);
+  await hasta(() => f.uis.at(-1).autoActualizar === false);
+  assert.equal(configLeida().actualizaciones?.auto, false);
+
+  f.alMenu('cambiar_auto_actualizar', true);
+  await hasta(() => f.uis.at(-1).autoActualizar === true);
+  assert.equal(configLeida().actualizaciones?.auto, true);
+});
+
+test('elegir_motor a t3 recomprueba, expone suscripciones/modelos en UI y los publica en buzon.lua', async () => {
+  const f = bandejaFalsa();
+  let t3Checks = 0;
+  const comprobar = {
+    agy: async () => NO,
+    t3: async () => {
+      t3Checks++;
+      if (t3Checks === 1) return { estado: 'sin_sesion', servidorCerrado: true, version: '0.1.14' };
+      return {
+        estado: 'ok',
+        version: '0.1.14',
+        vinculado: true,
+        suscripciones: [{ id: 'antigravity', nombre: 'Antigravity', driver: 'antigravity', modelos: [{ id: 'gemini-4-neon', nombre: 'Gemini 4 Neon', porDefecto: true }] }],
+        catalogoModelos: [{ id: 'antigravity/gemini-4-neon', nombre: 'Antigravity · Gemini 4 Neon', proveedor: 'antigravity', etiquetaProveedor: 'Antigravity', modelo: 'gemini-4-neon', porDefecto: true }],
+        modelos: ['antigravity/gemini-4-neon'],
+      };
+    },
+    claude: async () => OK,
+    codex: async () => NO,
+  };
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar });
+  await app.listo;
+  assert.equal(f.uis.at(-1).motores.t3.estado, 'servidor_cerrado');
+
+  f.alMenu('elegir_motor', 't3');
+  await hasta(() => f.uis.at(-1).motores.t3.estado === 'ok' && f.uis.at(-1).motores.t3.suscripciones.length === 1);
+  assert.match(f.uis.at(-1).motores.t3.motivo, /Suscripciones habilitadas: Antigravity/);
+  await app.nucleo.inactivo();
+  assert.match(buzon(1), /modelosMotor\s*=\s*"t3"/);
+  assert.match(buzon(1), /antigravity\/gemini-4-neon/);
+});
+
+test('guardar_config_motores con claude y codex republica modelos y modeloDefectoNombre en buzon.lua', async () => {
+  const f = bandejaFalsa();
+  const catClaude = [
+    { id: 'claude-opus-5-5', nombre: 'Claude Opus 5.5' },
+    { id: 'claude-sonnet-5-5', nombre: 'Claude Sonnet 5.5' },
+  ];
+  const comprobar = {
+    agy: async () => NO,
+    t3: async () => NO,
+    claude: async () => ({
+      estado: 'ok',
+      version: '2.1.311',
+      catalogoModelos: catClaude,
+      modelos: catClaude.map((m) => m.id),
+    }),
+    codex: async () => NO,
+  };
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar });
+  await app.listo;
+  await app.nucleo.inactivo();
+  assert.match(buzon(1), /modelosMotor\s*=\s*"claude"/);
+  assert.match(buzon(1), /claude-opus-5-5/);
+
+  f.alMenu('guardar_config_motores', {
+    claude: { ruta: '', modelo: 'claude-sonnet-5-5' },
+  });
+  await hasta(() => f.uis.at(-1).motores.claude.modelo === 'claude-sonnet-5-5');
+  await app.nucleo.inactivo();
+  assert.match(buzon(1), /modeloDefectoNombre\s*=\s*"Claude Sonnet 5\.5"/);
+});
+
+test('regresión: las rutas personalizadas config.<motor>.ruta llegan a nucleo -> motor.preguntar y se invalidan al cambiarlas', async () => {
+  const agyV1 = join(h.base, 'agy-v1.exe');
+  const agyV2 = join(h.base, 'agy-v2.exe');
+  const claudeCustom = join(h.base, 'claude-custom.exe');
+  writeFileSync(agyV1, 'v1');
+  writeFileSync(agyV2, 'v2');
+  writeFileSync(claudeCustom, 'c1');
+
+  const envSinOverride = { ...process.env };
+  delete envSinOverride.SNF_AGY;
+  delete envSinOverride.SNF_T3;
+  delete envSinOverride.SNF_CLAUDE;
+  delete envSinOverride.SNF_CODEX;
+
+  const f = bandejaFalsa();
+  const llamadasPreguntar = [];
+  const motor = {
+    elegirMotor: (cfg, est, modelo) => ({ motor: 'agy', modelo: modelo || 'haiku', esfuerzo: null }),
+    preguntar: async (opts) => {
+      llamadasPreguntar.push({
+        agyRuta: opts.programas?.agy?.ruta ?? null,
+        claudeRuta: opts.programas?.claude?.ruta ?? null,
+        datosEnv: opts.env?.SNF_DATOS ?? null,
+      });
+      return { ok: true, texto: 'Respuesta de prueba', ms: 12, motor: 'agy' };
+    },
+  };
+  const comprobar = {
+    agy: async () => ({ estado: 'ok', version: '1.5.20' }),
+    t3: async () => NO,
+    claude: async () => NO,
+    codex: async () => NO,
+  };
+  mkdirSync(h.datos, { recursive: true });
+  writeFileSync(join(h.datos, 'config.json'), JSON.stringify({ agy: { ruta: agyV1 }, claude: { ruta: claudeCustom } }));
+
+  const app = await abrir(['--sin-captura'], { lanzarBandeja: f.lanzar, comprobar, motor }, envSinOverride);
+  await app.listo;
+
+  const hacerTrama = (id) => {
+    const pj = 'Tal Cual-Reino Prueba';
+    const cuerpo = {
+      v: 1, id, pj, idioma: 'es', modelo: 'haiku', texto: 'hola',
+      ctx: { pj: { nivel: 3, clase: 'WARRIOR', raza: 'Orc', faccion: 'Horde', sexo: 2, xp: 100, xpMax: 900, dinero: 1234 }, lugar: { mapa: 1411, zona: 'Durotar', instancia: false }, registro: [], guias: [] },
+    };
+    const cabeza = Buffer.from(['SNF1', pj, id, '1', '1', '0', '1', '0', ''].join('\x1f'), 'utf8');
+    return Buffer.concat([cabeza, Buffer.from(JSON.stringify(cuerpo), 'utf8')]);
+  };
+
+  await app.nucleo.recibirTrama(hacerTrama('cfg-1'));
+  await app.nucleo.inactivo();
+  assert.equal(llamadasPreguntar.length, 1);
+  assert.equal(llamadasPreguntar[0].agyRuta, agyV1);
+  assert.equal(llamadasPreguntar[0].claudeRuta, claudeCustom);
+  assert.equal(llamadasPreguntar[0].datosEnv, h.datos);
+
+  // Cambiar config.agy.ruta a otro binario existente (agyV1 sigue existiendo en disco): no debe quedar cacheado agyV1.
+  f.alMenu('guardar_config_motores', { agy: { ruta: agyV2 }, claude: { ruta: claudeCustom } });
+  await hasta(() => configLeida().agy?.ruta === agyV2);
+  await app.nucleo.recibirTrama(hacerTrama('cfg-2'));
+  await app.nucleo.inactivo();
+  assert.equal(llamadasPreguntar.length, 2);
+  assert.equal(llamadasPreguntar[1].agyRuta, agyV2);
+  assert.equal(llamadasPreguntar[1].claudeRuta, claudeCustom);
+  assert.equal(llamadasPreguntar[1].datosEnv, h.datos);
 });
 
 // ---------- F10: la app ve el escaneo de la subasta tras un /reload, sin cerrar el juego ----------

@@ -1,78 +1,60 @@
 // Textos de la app, en español y en inglés. Los de error (P6) van al juego en el idioma del mensaje.
+import { NOMBRES_MOTOR, ERRORES_AGY, ERRORES_T3, GUIA_IA_MOTORES } from './textos-motores.mjs';
+export { NOMBRES_MOTOR, ERRORES_AGY, ERRORES_T3, GUIA_IA_MOTORES };
+
 export const ERRORES = {
   es: {
-    sin_instalar: 'Claude Code no está instalado en este PC. Instálalo desde claude.com/claude-code, inicia sesión con tu cuenta de Claude (Pro o Max: el plan gratis no incluye Claude Code) y vuelve a abrir SnetForever. Si no tienes Claude de pago, también sirve Codex con una cuenta de ChatGPT, incluso la gratis.',
-    sin_sesion: 'Claude Code no tiene la sesión iniciada. Abre Terminal, escribe claude y pulsa Intro; luego escribe /login y sigue los pasos con tu cuenta de Claude. Después pulsa «Comprobar Claude Code / Codex» en el icono de SnetForever.',
+    sin_instalar: 'Claude Code no está instalado en este PC. Instálalo desde claude.com/claude-code, inicia sesión con tu cuenta de Claude (Pro o Max: el plan gratis no incluye Claude Code) y vuelve a abrir SnetForever. También puedes usar AGY (Antigravity), T3 Code o ChatGPT/Codex.',
+    sin_sesion: 'Claude Code no tiene la sesión iniciada. Abre Terminal, escribe claude y pulsa Intro; luego escribe /login y sigue los pasos con tu cuenta de Claude. Después pulsa «Comprobar motores de IA» en el icono de SnetForever.',
     pago_por_uso: 'Tu Claude Code usa una cuenta de pago por uso (Console). SnetForever solo funciona con una suscripción Pro o Max: cierra esa sesión con /logout e inicia otra con tu suscripción.',
     limite: 'Has llegado al límite de uso de tu suscripción de Claude. Prueba más tarde.',
     tiempo: 'La IA ha tardado demasiado. Vuelve a preguntar.',
     fallo: 'La IA no ha podido contestar (%s).',
     ocupado: 'La app está contestando otras preguntas. Espera un momento.',
-    desconocido: 'No se pudo comprobar la cuenta de Claude Code (%s). Pulsa «Comprobar Claude Code / Codex» en el icono de SnetForever.',
-    sin_motor: 'No hay ningún motor de IA listo (ni Claude Code ni ChatGPT/Codex). Abre el icono de SnetForever para ver el estado de cada uno.',
+    desconocido: 'No se pudo comprobar la cuenta de Claude Code (%s). Pulsa «Comprobar motores de IA» en el icono de SnetForever.',
+    sin_motor: 'No hay ningún motor de IA listo (AGY, T3 Code, Claude Code o ChatGPT/Codex). Abre «Configurar motores…» en el icono de SnetForever para ver el estado de cada uno.',
     grande: 'La respuesta era demasiado grande para llegar al juego. Vuelve a preguntar, mejor algo más corto.',
   },
   en: {
-    sin_instalar: 'Claude Code is not installed on this PC. Install it from claude.com/claude-code, sign in with your Claude account (Pro or Max: the free plan does not include Claude Code) and reopen SnetForever. Without a paid Claude plan, Codex with a ChatGPT account works too, even a free one.',
-    sin_sesion: 'Claude Code is not signed in. Open Terminal, type claude and press Enter; then type /login and follow the steps with your Claude account. Afterwards click "Check Claude Code / Codex" on the SnetForever icon.',
+    sin_instalar: 'Claude Code is not installed on this PC. Install it from claude.com/claude-code, sign in with your Claude account (Pro or Max: the free plan does not include Claude Code) and reopen SnetForever. You can also use AGY (Antigravity), T3 Code or ChatGPT/Codex.',
+    sin_sesion: 'Claude Code is not signed in. Open Terminal, type claude and press Enter; then type /login and follow the steps with your Claude account. Afterwards click "Check AI engines" on the SnetForever icon.',
     pago_por_uso: 'Your Claude Code uses a pay-as-you-go account (Console). SnetForever only works with a Pro or Max subscription: sign out with /logout and sign in again with your subscription.',
     limite: 'You have reached the usage limit of your Claude subscription. Try again later.',
     tiempo: 'The AI took too long. Ask again.',
     fallo: 'The AI could not answer (%s).',
     ocupado: 'The app is answering other questions. Wait a moment.',
-    desconocido: 'Could not check the Claude Code account (%s). Click "Check Claude Code / Codex" on the SnetForever icon.',
-    sin_motor: 'No AI engine is ready (neither Claude Code nor ChatGPT/Codex). Open the SnetForever icon to see the status of each.',
+    desconocido: 'Could not check the Claude Code account (%s). Click "Check AI engines" on the SnetForever icon.',
+    sin_motor: 'No AI engine is ready (AGY, T3 Code, Claude Code or ChatGPT/Codex). Open "Configure engines…" on the SnetForever icon to check each one.',
     grande: 'The reply was too large to reach the game. Ask again, with something shorter.',
   },
 };
 
 // Variantes del motor Codex (cuenta de ChatGPT, tarea 15b): mencionan «ChatGPT/Codex» en lugar de Claude. Lo que no está
-// aquí (tiempo, fallo, ocupado) es igual para los dos motores.
+// aquí (tiempo, fallo, ocupado) es igual para los motores.
 export const ERRORES_CODEX = {
   es: {
     sin_instalar: 'ChatGPT/Codex no está instalado en este PC. Instala Codex CLI (npm install -g @openai/codex), inicia sesión con tu cuenta de ChatGPT (codex login) y vuelve a abrir SnetForever.',
-    sin_sesion: 'ChatGPT/Codex no tiene la sesión iniciada. Abre Terminal, escribe codex login y pulsa Intro; sigue los pasos con tu cuenta de ChatGPT. Después pulsa «Comprobar ChatGPT/Codex» en el icono de SnetForever.',
+    sin_sesion: 'ChatGPT/Codex no tiene la sesión iniciada. Abre Terminal, escribe codex login y pulsa Intro; sigue los pasos con tu cuenta de ChatGPT. Después pulsa «Comprobar motores de IA» en el icono de SnetForever.',
     pago_por_uso: 'Tu ChatGPT/Codex usa una clave de API de OpenAI (pago por uso). SnetForever solo funciona con la suscripción de ChatGPT: cierra esa sesión con codex logout e inicia otra con codex login y tu cuenta de ChatGPT.',
     limite: 'Has llegado al límite de uso de tu suscripción de ChatGPT/Codex (con la cuenta gratis llega antes). Prueba más tarde.',
-    desconocido: 'No se pudo comprobar la cuenta de ChatGPT/Codex (%s). Pulsa «Comprobar ChatGPT/Codex» en el icono de SnetForever.',
+    desconocido: 'No se pudo comprobar la cuenta de ChatGPT/Codex (%s). Pulsa «Comprobar motores de IA» en el icono de SnetForever.',
   },
   en: {
     sin_instalar: 'ChatGPT/Codex is not installed on this PC. Install Codex CLI (npm install -g @openai/codex), sign in with your ChatGPT account (codex login) and reopen SnetForever.',
-    sin_sesion: 'ChatGPT/Codex is not signed in. Open Terminal, type codex login and press Enter; follow the steps with your ChatGPT account. Afterwards click "Check ChatGPT/Codex" on the SnetForever icon.',
+    sin_sesion: 'ChatGPT/Codex is not signed in. Open Terminal, type codex login and press Enter; follow the steps with your ChatGPT account. Afterwards click "Check AI engines" on the SnetForever icon.',
     pago_por_uso: 'Your ChatGPT/Codex uses an OpenAI API key (pay-as-you-go). SnetForever only works with a ChatGPT subscription: sign out with codex logout and sign in again with codex login and your ChatGPT account.',
     limite: 'You have reached the usage limit of your ChatGPT/Codex subscription (a free account reaches it sooner). Try again later.',
-    desconocido: 'Could not check the ChatGPT/Codex account (%s). Click "Check ChatGPT/Codex" on the SnetForever icon.',
-  },
-};
-
-// S5: con TATI como cerebro (canal de archivos con la app de escritorio TATI). Lo que no está aquí (fallo, ocupado) es
-// el texto general.
-export const ERRORES_TATI = {
-  es: {
-    tati_cerrada: 'TATI no responde: ábrela o cambia el cerebro a «IA de SnetForever» en el icono de SnetForever.',
-    tati_ocupada: 'TATI está contestando otra cosa en su chat de World of Warcraft. Prueba en un momento.',
-    tiempo: 'TATI ha tardado demasiado. Vuelve a preguntar.',
-    tati_sin_suscripcion: 'TATI no tiene conectada ninguna suscripción (Claude Code o Codex). Conéctala en TATI o cambia el '
-      + 'cerebro a «IA de SnetForever» en el icono de SnetForever.',
-    detenido: 'Parado',
-  },
-  en: {
-    tati_cerrada: 'TATI is not answering: open it or switch the brain to "SnetForever AI" on the SnetForever icon.',
-    tati_ocupada: 'TATI is answering something else in its World of Warcraft chat. Try again in a moment.',
-    tiempo: 'TATI took too long. Ask again.',
-    tati_sin_suscripcion: 'TATI has no subscription connected (Claude Code or Codex). Connect one in TATI or switch the '
-      + 'brain to "SnetForever AI" on the SnetForever icon.',
-    detenido: 'Stopped',
+    desconocido: 'Could not check the ChatGPT/Codex account (%s). Click "Check AI engines" on the SnetForever icon.',
   },
 };
 
 /**
  * Texto de un error de la app (`tipo` de P6) en el idioma pedido (por defecto español). `motor` es 'claude' (por
- * defecto), 'codex' o 'tati'; con 'codex' se usan las variantes «ChatGPT/Codex» donde las hay y con 'tati' las de TATI.
+ * defecto), 'codex', 'agy' o 't3'.
  */
 export function textoError(tipo, detalle = '', idioma = 'es', motor = 'claude') {
   const tabla = ERRORES[idioma] || ERRORES.es;
-  const propias = { codex: ERRORES_CODEX, tati: ERRORES_TATI }[motor];
+  const propias = { codex: ERRORES_CODEX, agy: ERRORES_AGY, t3: ERRORES_T3 }[motor];
   const propia = propias ? propias[idioma] || propias.es : {};
   const texto = propia[tipo] || tabla[tipo] || ERRORES.es[tipo] || tabla.fallo;
   return texto.replace('%s', () => String(detalle || '?'));
@@ -85,6 +67,10 @@ export const DETALLES = {
   es: {
     claude_no_esta: 'Claude Code no está en este PC',
     codex_no_esta: 'Codex no está en este PC',
+    agy_no_esta: 'AGY (Antigravity) no está en este PC',
+    t3_no_esta: 'T3 Code no está en este PC',
+    t3_servidor_cerrado: 'el servidor local de T3 Code está cerrado',
+    t3_sin_vincular: 'T3 Code no está vinculado con SnetForever',
     tiempo: 'tiempo agotado',
     ruta_claude: 'la ruta de Claude Code o de los datos tiene caracteres no admitidos (& ! % ^ …); instala Claude Code con el instalador oficial (.exe) o mueve la carpeta de datos',
     ruta_codex: 'la ruta de Codex o de los datos tiene caracteres no admitidos (& ! % ^ …); instala Codex o mueve la carpeta de datos a una ruta sin esos caracteres',
@@ -105,14 +91,15 @@ export const DETALLES = {
     ningun_motor: 'ningún motor listo',
     interno: 'error interno de la app',
     mensaje_ilegible: 'el mensaje no se pudo leer',
-    tati_sin_respuesta: 'el turno no dio respuesta',
-    tati_detenido: 'se detuvo el turno en TATI',
-    tati_a_medias: 'TATI se cerró con el turno a medias',
     generico: 'motivo desconocido',
   },
   en: {
     claude_no_esta: 'Claude Code is not on this PC',
     codex_no_esta: 'Codex is not on this PC',
+    agy_no_esta: 'AGY (Antigravity) is not on this PC',
+    t3_no_esta: 'T3 Code is not on this PC',
+    t3_servidor_cerrado: 'the local T3 Code server is not running',
+    t3_sin_vincular: 'T3 Code is not linked with SnetForever',
     tiempo: 'time ran out',
     ruta_claude: 'the path of Claude Code or of the data folder has characters that are not allowed (& ! % ^ …); install Claude Code with the official installer (.exe) or move the data folder',
     ruta_codex: 'the path of Codex or of the data folder has characters that are not allowed (& ! % ^ …); install Codex or move the data folder to a path without those characters',
@@ -133,17 +120,18 @@ export const DETALLES = {
     ningun_motor: 'no engine ready',
     interno: 'internal app error',
     mensaje_ilegible: 'the message could not be read',
-    tati_sin_respuesta: 'the turn gave no answer',
-    tati_detenido: 'the turn was stopped in TATI',
-    tati_a_medias: 'TATI closed with the turn half done',
     generico: 'unknown reason',
   },
 };
 
-// Texto en español (tal como lo dan claude.mjs, codex.mjs y motor.mjs) -> [código, valor?].
+// Texto en español (tal como lo dan agy.mjs, t3.mjs, claude.mjs, codex.mjs y motor.mjs) -> [código, valor?].
 const RECONOCER: Array<[RegExp, string]> = [
   [/^claude no está en este PC$/, 'claude_no_esta'],
   [/^codex no está en este PC$/, 'codex_no_esta'],
+  [/^agy no está en este PC$/i, 'agy_no_esta'],
+  [/^t3 no está en este PC$/i, 't3_no_esta'],
+  [/^el servidor local de T3 Code está cerrado$/i, 't3_servidor_cerrado'],
+  [/^T3 Code no está vinculado/i, 't3_sin_vincular'],
   [/^tiempo agotado$/, 'tiempo'],
   [/^la ruta de Claude Code o de los datos tiene caracteres no admitidos/, 'ruta_claude'],
   [/^la ruta de Codex o de los datos tiene caracteres no admitidos/, 'ruta_codex'],
@@ -164,10 +152,6 @@ const RECONOCER: Array<[RegExp, string]> = [
   [/^ningún motor listo$/, 'ningun_motor'],
   [/^error interno de la app$/, 'interno'],
   [/^el mensaje no se pudo leer$/, 'mensaje_ilegible'],
-  // Revisión final (I4): los textos fijos de TATI (DETALLES_TATI de tati/cerebro.mjs), tal como los manda.
-  [/^El turno no dio respuesta\.$/, 'tati_sin_respuesta'],
-  [/^Se detuvo el turno en TATI\.$/, 'tati_detenido'],
-  [/^TATI se cerró con el turno a medias\.$/, 'tati_a_medias'],
 ];
 
 /**
@@ -196,23 +180,47 @@ export function textoDetalle(detalle, idioma = 'es') {
   return typeof t === 'function' ? t(valor) : t;
 }
 
-// Motor en uso (tarea 15c): el texto de la bandeja y del buzón, en el idioma pedido.
+// Motor en uso: el texto de la bandeja y del buzón, en el idioma pedido.
 const MOTORES = {
-  es: { claude: 'Motor: Claude', codex: 'Motor: ChatGPT (Codex)' },
-  en: { claude: 'Engine: Claude', codex: 'Engine: ChatGPT (Codex)' },
+  es: { agy: 'Motor: AGY (Antigravity)', t3: 'Motor: T3 Code', claude: 'Motor: Claude', codex: 'Motor: ChatGPT (Codex)' },
+  en: { agy: 'Engine: AGY (Antigravity)', t3: 'Engine: T3 Code', claude: 'Engine: Claude', codex: 'Engine: ChatGPT (Codex)' },
 };
 
-/** «Motor: Claude» o «Motor: ChatGPT (Codex)» (en inglés, «Engine: …»); con TATI (S5), «TATI» en los dos idiomas. */
+/** «Motor: AGY (Antigravity)», «Motor: T3 Code», «Motor: Claude» o «Motor: ChatGPT (Codex)» (en inglés, «Engine: …»). */
 export function textoMotor(motor, idioma = 'es') {
-  if (motor === 'tati') return 'TATI';
   const tabla = MOTORES[idioma] || MOTORES.es;
-  return tabla[motor === 'codex' ? 'codex' : 'claude'];
+  return tabla[Object.hasOwn(tabla, motor) ? motor : 'claude'];
 }
 
-const ESTADOS = {
-  es: { ok: 'listo', sin_instalar: 'no instalado', sin_sesion: 'sin sesión', pago_por_uso: 'pago por uso', desconocido: 'no se pudo comprobar' },
-  en: { ok: 'ready', sin_instalar: 'not installed', sin_sesion: 'not signed in', pago_por_uso: 'pay-as-you-go', desconocido: 'could not be checked' },
+export const ESTADOS_MOTOR = {
+  es: {
+    ok: 'listo',
+    sin_instalar: 'no instalado',
+    sin_sesion: 'sin sesión',
+    sin_vincular: 'sin vincular',
+    servidor_cerrado: 'servidor cerrado',
+    pago_por_uso: 'pago por uso',
+    limite: 'límite alcanzado',
+    desconocido: 'no se pudo comprobar',
+  },
+  en: {
+    ok: 'ready',
+    sin_instalar: 'not installed',
+    sin_sesion: 'not signed in',
+    sin_vincular: 'not linked',
+    servidor_cerrado: 'server stopped',
+    pago_por_uso: 'pay-as-you-go',
+    limite: 'limit reached',
+    desconocido: 'could not be checked',
+  },
 };
+const ESTADOS = ESTADOS_MOTOR;
+
+function claveEstado(e) {
+  if (!e || typeof e !== 'object') return 'desconocido';
+  if (e.estado === 'sin_sesion' && e.servidorCerrado) return 'servidor_cerrado';
+  return typeof e.estado === 'string' ? e.estado : 'desconocido';
+}
 
 // Rutas de zona (tarea 16b): el resumen para el jugador y los dos avisos, en su idioma.
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
@@ -431,16 +439,28 @@ export function textoHerramientas(tipo, idioma = 'es') {
   return Object.hasOwn(t, tipo) ? t[tipo] : '';
 }
 
-/** «No hay ningún motor listo: Claude Code (<estado>), ChatGPT/Codex (<estado>).» con los dos estados. */
-export function textoSinMotor(estados, idioma = 'es') {
+const ORDEN_TEXTO_MOTORES = ['agy', 't3', 'claude', 'codex'];
+const ETIQUETA_SIN_MOTOR = { agy: 'AGY', t3: 'T3 Code', claude: 'Claude Code', codex: 'ChatGPT/Codex' };
+
+function resumenEstadosMotores(estados, idioma = 'es') {
   const t = ESTADOS[idioma] || ESTADOS.es;
-  const de = (e) => t[e && e.estado] || t.desconocido;
-  const cabeza = idioma === 'en' ? 'No engine is ready' : 'No hay ningún motor listo';
-  return `${cabeza}: Claude Code (${de(estados && estados.claude)}), ChatGPT/Codex (${de(estados && estados.codex)}).`;
+  const de = (e) => t[claveEstado(e)] || t.desconocido;
+  return ORDEN_TEXTO_MOTORES.map((m) => `${ETIQUETA_SIN_MOTOR[m]} (${de(estados?.[m])})`).join(', ');
 }
 
-// ---------- bandeja y arranque (tarea 20) ----------
-// Todo lo que la app enseña en la bandeja, en el idioma de Windows. Lo que va al juego (P6) está arriba, en el idioma del mensaje.
+/** «No hay ningún motor listo: AGY (…), T3 Code (…), Claude Code (…), ChatGPT/Codex (…).» */
+export function textoSinMotor(estados, idioma = 'es') {
+  const cabeza = idioma === 'en' ? 'No engine is ready' : 'No hay ningún motor listo';
+  return `${cabeza}: ${resumenEstadosMotores(estados, idioma)}.`;
+}
+
+const formatearSegundos = (ms: any, idioma: 'es' | 'en') => {
+  const s = (Math.max(0, Number(ms) || 0) / 1000).toFixed(1);
+  return idioma === 'es' ? s.replace('.', ',') : s;
+};
+
+// ---------- bandeja, ventana de ajustes y arranque (tarea 20) ----------
+// Todo lo que la app enseña en la bandeja y la ventana de ajustes, en el idioma elegido/detectado. Lo que va al juego (P6) está arriba.
 export const TEXTOS_APP = {
   es: {
     titulo: 'SnetForever',
@@ -448,9 +468,15 @@ export const TEXTOS_APP = {
     comprobando: 'Motor: comprobando…',
     // Las entradas del menú de la bandeja (las lee bandeja.ps1).
     menu: {
+      configurarMotores: 'Configurar motores…',
       estado: 'Estado',
-      comprobar: 'Comprobar Claude Code / Codex',
+      comprobar: 'Comprobar motores de IA',
       motor: 'Motor',
+      motorAuto: 'Automático',
+      motorAgy: 'AGY (Antigravity)',
+      motorT3: 'T3 Code',
+      motorClaude: 'Claude Code',
+      motorCodex: 'ChatGPT (Codex)',
       automatico: 'Automático',
       claude: 'Claude Code',
       codex: 'ChatGPT (Codex)',
@@ -471,18 +497,102 @@ export const TEXTOS_APP = {
       avisosCopiar: 'Copiar al portapapeles',
       avisosIssue: 'Abrir una incidencia en GitHub…',
       version: 'Versión %v',
-      // S8, el puente con TATI (solo se ven con puenteTati.activo): el submenú «Cerebro» y el complemento. Los mismos
-      // nombres que los errores de TATI (ERRORES_TATI).
-      cerebro: 'Cerebro',
-      cerebroSnetforever: 'IA de SnetForever',
-      cerebroTati: 'TATI',
-      complementoTati: 'Preparar el complemento para TATI',
     },
-    // S8: la línea del motor con el cerebro TATI (la app nunca abre TATI: solo dice si contesta).
-    cerebroTati: { ok: 'Cerebro: TATI (conectada)', desconocido: 'Cerebro: TATI (no responde)' },
-    cerebroNoGuardado: 'No se pudo guardar el cerebro elegido',
-    complementoListo: 'Complemento para TATI preparado: añade esta carpeta a TATI como complemento (otra vez si ya lo tenía).',
-    complementoFallo: 'No se pudo preparar el complemento para TATI: mira el registro.',
+    // Ventana de configuración (app/ayudantes/ventana.ps1).
+    ui: {
+      ventanaTitulo: 'SnetForever — Configurar motores y ajustes',
+      miga: 'SnetForever / Motores de IA',
+      titulo: 'SnetForever',
+      tituloPagina: 'Configurar motores',
+      activoInsignia: 'En uso',
+      juegoCerrado: 'Juego: cerrado',
+      idioma: 'Idioma:',
+      idiomaAuto: 'Automático',
+      idiomaEs: 'Español',
+      idiomaEn: 'English',
+      motorActivo: 'Motor activo',
+      motorEnUso: 'Motor en uso:',
+      motorAuto: 'Automático',
+      motorAgyPill: 'AGY',
+      motorAgy: 'AGY (Antigravity)',
+      motorT3: 'T3 Code',
+      motorClaude: 'Claude Code',
+      motorCodex: 'ChatGPT (Codex)',
+      comprobarBtn: 'Comprobar motores',
+      comprobandoBtn: 'Comprobando…',
+      probarBtn: 'Probar respuesta IA',
+      probandoBtn: 'Probando…',
+      campoRuta: 'Ruta del ejecutable (opcional; vacío = buscar automáticamente)',
+      campoRutaCorto: 'Ruta del ejecutable (opcional)',
+      campoModelo: 'Modelo',
+      campoModeloAgy: 'Modelo por defecto (opcional; vacío = modelo por defecto de AGY)',
+      modeloAgyAuto: 'Automático (por defecto de AGY)',
+      campoModeloClaude: 'Modelo',
+      modeloClaudeAuto: 'Automático / Rápido (Haiku)',
+      campoModeloCodex: 'Modelo',
+      modeloCodexAuto: 'Automático (por defecto de ChatGPT)',
+      campoBaseDirT3: 'Carpeta base (--base-dir, ej. ~/.t3)',
+      campoBaseDirT3Corto: 'Carpeta base (~/.t3)',
+      campoProyectoT3: 'Proyecto (vacío = carpeta de trabajo de SnetForever)',
+      campoProyectoT3Corto: 'Proyecto (opc.)',
+      campoRutaT3Corto: 'Ruta t3 (opc.)',
+      campoProveedorT3: 'Suscripción habilitada',
+      campoModeloT3: 'Modelo disponible',
+      t3SuscripcionAuto: 'Automática (por defecto de T3 Code)',
+      t3ModeloAuto: 'Automático',
+      t3ModeloPorDefectoSuscripcion: 'Por defecto de la suscripción',
+      t3ModeloUno: '1 modelo',
+      t3ModelosVarios: '%n modelos',
+      t3SuscripcionesHint: (lista) => `Vinculado · Suscripciones habilitadas: ${lista}`,
+      vincularT3Btn: 'Vincular T3 Code',
+      vinculandoT3Btn: 'Vinculando…',
+      guardarBtn: 'Guardar cambios',
+      guardarHint: 'Se guarda en config.json y se vuelven a comprobar los motores.',
+      generalTitulo: 'General y accesos rápidos',
+      inicioWindows: 'Arrancar con Windows',
+      autoActualizar: 'Actualizaciones automáticas',
+      abrirDatos: 'Carpeta de datos',
+      abrirGuias: 'Carpeta de guías',
+      abrirRegistro: 'Ver registro',
+      buscarActualizaciones: 'Buscar actualizaciones',
+      estados: {
+        ok: 'Listo',
+        sin_instalar: 'No instalado',
+        sin_sesion: 'Sin sesión',
+        sin_vincular: 'Sin vincular',
+        servidor_cerrado: 'Servidor cerrado',
+        pago_por_uso: 'Pago por uso',
+        limite: 'Límite alcanzado',
+        desconocido: 'Sin comprobar',
+      },
+      pistas: {
+        ok: 'Listo para responder en el juego.',
+        sin_instalar: 'No encontrado en este PC. Instálalo o indica su ruta abajo.',
+        sin_sesion: 'Inicia sesión en este motor y pulsa «Comprobar motores».',
+        sin_vincular: 'Pulsa «Vincular T3 Code» para registrar el proyecto de SnetForever.',
+        servidor_cerrado: 'Abre la aplicación T3 Code para arrancar su servidor local.',
+        pago_por_uso: 'Cambia de clave de API a tu suscripción para usarlo.',
+        limite: 'Límite de uso alcanzado temporalmente.',
+        desconocido: 'Pulsa «Comprobar motores» para verificar su estado.',
+      },
+      tooltips: {
+        idioma: 'Cambia el idioma de la app al instante (Automático sigue el idioma del juego o Windows).',
+        motor: 'Automático elige el primer motor listo: AGY → T3 Code → Claude Code → ChatGPT (Codex).',
+        comprobar: 'Vuelve a comprobar la instalación y sesión de los 4 motores.',
+        probar: 'Envía una pregunta mínima de prueba al motor activo.',
+        vincularT3: 'Guarda los ajustes de T3 Code y registra la carpeta de SnetForever como proyecto.',
+        guardar: 'Guarda las rutas y opciones en config.json y vuelve a comprobar los motores.',
+      },
+      ajustesGuardados: 'Ajustes guardados. Motores comprobados.',
+      ajustesError: 'No se pudieron guardar los ajustes: mira el registro.',
+      idiomaGuardado: 'Idioma actualizado.',
+      t3VinculadoOk: (proyecto) => `T3 Code vinculado correctamente (${proyecto}).`,
+      t3VinculadoError: (detalle) => `No se pudo vincular T3 Code: ${detalle}.`,
+      pruebaOk: (motor, ms, texto) => `Respuesta correcta · ${motor} · ${formatearSegundos(ms, 'es')} s (tiempo total del agente): ${texto}`,
+      pruebaError: (motor, ms, detalle) => `Prueba fallida${motor ? ` · ${motor}` : ''}${ms > 0 ? ` · ${formatearSegundos(ms, 'es')} s` : ''}: ${detalle}`,
+      probandoMsg: 'Enviando pregunta de prueba a la IA…',
+      vinculandoT3Msg: 'Vinculando proyecto en T3 Code…',
+    },
     juego: { no: 'Juego: no encontrado', minimizado: 'Juego: minimizado', segundoPlano: 'Juego: en segundo plano', listo: 'Juego: listo' },
     // Fase 5, tarea 13: la entrada «Actualización: …» del menú, según el estado.
     actualizacion: {
@@ -547,9 +657,15 @@ export const TEXTOS_APP = {
     yaAbierto: 'SnetForever is already running',
     comprobando: 'Engine: checking…',
     menu: {
+      configurarMotores: 'Configure engines…',
       estado: 'Status',
-      comprobar: 'Check Claude Code / Codex',
+      comprobar: 'Check AI engines',
       motor: 'Engine',
+      motorAuto: 'Automatic',
+      motorAgy: 'AGY (Antigravity)',
+      motorT3: 'T3 Code',
+      motorClaude: 'Claude Code',
+      motorCodex: 'ChatGPT (Codex)',
       automatico: 'Automatic',
       claude: 'Claude Code',
       codex: 'ChatGPT (Codex)',
@@ -567,15 +683,101 @@ export const TEXTOS_APP = {
       avisosCopiar: 'Copy to the clipboard',
       avisosIssue: 'Open a GitHub issue…',
       version: 'Version %v',
-      cerebro: 'Brain',
-      cerebroSnetforever: 'SnetForever AI',
-      cerebroTati: 'TATI',
-      complementoTati: 'Prepare the plugin for TATI',
     },
-    cerebroTati: { ok: 'Brain: TATI (connected)', desconocido: 'Brain: TATI (not responding)' },
-    cerebroNoGuardado: 'The chosen brain could not be saved',
-    complementoListo: 'Plugin for TATI ready: add this folder to TATI as a plugin (again if it already had it).',
-    complementoFallo: 'The plugin for TATI could not be prepared: see the log.',
+    ui: {
+      ventanaTitulo: 'SnetForever — Configure engines & settings',
+      miga: 'SnetForever / AI Engines',
+      titulo: 'SnetForever',
+      tituloPagina: 'Configure engines',
+      activoInsignia: 'Active',
+      juegoCerrado: 'Game: closed',
+      idioma: 'Language:',
+      idiomaAuto: 'Automatic',
+      idiomaEs: 'Español',
+      idiomaEn: 'English',
+      motorActivo: 'Active engine',
+      motorEnUso: 'Active engine:',
+      motorAuto: 'Automatic',
+      motorAgyPill: 'AGY',
+      motorAgy: 'AGY (Antigravity)',
+      motorT3: 'T3 Code',
+      motorClaude: 'Claude Code',
+      motorCodex: 'ChatGPT (Codex)',
+      comprobarBtn: 'Check engines',
+      comprobandoBtn: 'Checking…',
+      probarBtn: 'Test AI reply',
+      probandoBtn: 'Testing…',
+      campoRuta: 'Executable path (optional; empty = auto-detect)',
+      campoRutaCorto: 'Executable path (optional)',
+      campoModelo: 'Model',
+      campoModeloAgy: 'Default model (optional; empty = AGY default model)',
+      modeloAgyAuto: 'Automatic (AGY default)',
+      campoModeloClaude: 'Model',
+      modeloClaudeAuto: 'Automatic / Fast (Haiku)',
+      campoModeloCodex: 'Model',
+      modeloCodexAuto: 'Automatic (ChatGPT default)',
+      campoBaseDirT3: 'Base directory (--base-dir, e.g. ~/.t3)',
+      campoBaseDirT3Corto: 'Base dir (~/.t3)',
+      campoProyectoT3: 'Project (empty = SnetForever workspace)',
+      campoProyectoT3Corto: 'Project (opt.)',
+      campoRutaT3Corto: 't3 path (opt.)',
+      campoProveedorT3: 'Enabled subscription',
+      campoModeloT3: 'Available model',
+      t3SuscripcionAuto: 'Automatic (T3 Code default)',
+      t3ModeloAuto: 'Automatic',
+      t3ModeloPorDefectoSuscripcion: 'Subscription default',
+      t3ModeloUno: '1 model',
+      t3ModelosVarios: '%n models',
+      t3SuscripcionesHint: (lista) => `Linked · Enabled subscriptions: ${lista}`,
+      vincularT3Btn: 'Link T3 Code',
+      vinculandoT3Btn: 'Linking…',
+      guardarBtn: 'Save changes',
+      guardarHint: 'Saved to config.json and engines are re-checked.',
+      generalTitulo: 'General & quick actions',
+      inicioWindows: 'Start with Windows',
+      autoActualizar: 'Automatic updates',
+      abrirDatos: 'Data folder',
+      abrirGuias: 'Guides folder',
+      abrirRegistro: 'Open log',
+      buscarActualizaciones: 'Check for updates',
+      estados: {
+        ok: 'Ready',
+        sin_instalar: 'Not installed',
+        sin_sesion: 'Not signed in',
+        sin_vincular: 'Not linked',
+        servidor_cerrado: 'Server stopped',
+        pago_por_uso: 'Pay-as-you-go',
+        limite: 'Limit reached',
+        desconocido: 'Not checked',
+      },
+      pistas: {
+        ok: 'Ready to answer inside the game.',
+        sin_instalar: 'Not found on this PC. Install it or set its path below.',
+        sin_sesion: 'Sign in to this engine and click "Check engines".',
+        sin_vincular: 'Click "Link T3 Code" to register the SnetForever workspace.',
+        servidor_cerrado: 'Open the T3 Code app to start its local server.',
+        pago_por_uso: 'Switch from an API key to your subscription to use it.',
+        limite: 'Usage limit temporarily reached.',
+        desconocido: 'Click "Check engines" to verify its status.',
+      },
+      tooltips: {
+        idioma: 'Switches the app language live (Automatic follows the game or Windows locale).',
+        motor: 'Automatic picks the first ready engine: AGY → T3 Code → Claude Code → ChatGPT (Codex).',
+        comprobar: 'Re-checks installation and sign-in status for all 4 engines.',
+        probar: 'Sends a minimal test prompt to the active engine.',
+        vincularT3: 'Saves T3 Code settings and registers the SnetForever folder as a project.',
+        guardar: 'Saves paths and options to config.json and re-checks all engines.',
+      },
+      ajustesGuardados: 'Settings saved. Engines checked.',
+      ajustesError: 'Could not save settings: see the log.',
+      idiomaGuardado: 'Language updated.',
+      t3VinculadoOk: (proyecto) => `T3 Code linked successfully (${proyecto}).`,
+      t3VinculadoError: (detalle) => `Could not link T3 Code: ${detalle}.`,
+      pruebaOk: (motor, ms, texto) => `Reply OK · ${motor} · ${formatearSegundos(ms, 'en')} s (total agent reply time): ${texto}`,
+      pruebaError: (motor, ms, detalle) => `Test failed${motor ? ` · ${motor}` : ''}${ms > 0 ? ` · ${formatearSegundos(ms, 'en')} s` : ''}: ${detalle}`,
+      probandoMsg: 'Sending a test prompt to the AI…',
+      vinculandoT3Msg: 'Linking project in T3 Code…',
+    },
     juego: { no: 'Game: not found', minimizado: 'Game: minimized', segundoPlano: 'Game: in the background', listo: 'Game: ready' },
     actualizacion: {
       al_dia: 'Update: up to date',
@@ -634,37 +836,34 @@ export const TEXTOS_APP = {
   },
 };
 
-const NOMBRE_MOTOR = { claude: 'Claude Code', codex: 'ChatGPT (Codex)' };
-
 /**
- * La línea del motor de la bandeja: «Motor: Claude Code listo (2.1.311)», «Motor: ChatGPT (Codex) listo», o «Ningún motor
- * listo: Claude Code (sin sesión), ChatGPT/Codex (no instalado)». `eleccion` es lo que da `elegirMotor`; `estados`, los
- * resultados de comprobar() (con la versión de Claude Code si se conoce). Un motor forzado que no está listo dice su estado.
+ * La línea del motor de la bandeja: «Motor: AGY (Antigravity) listo (1.5.20)», «Motor: Claude Code listo (2.1.311)»,
+ * «Motor: T3 Code: sin vincular», o «Ningún motor listo: AGY (…), T3 Code (…), Claude Code (…), ChatGPT/Codex (…)».
  */
 export function textoBandejaMotor(eleccion, estados, idioma = 'es') {
   const t = ESTADOS[idioma] || ESTADOS.es;
   const en = idioma === 'en';
   if (eleccion && !eleccion.error) {
-    const version = eleccion.motor === 'claude' && estados?.claude?.version ? ` (${estados.claude.version})` : '';
-    return `${en ? 'Engine' : 'Motor'}: ${NOMBRE_MOTOR[eleccion.motor]} ${t.ok}${version}`;
+    const info = estados?.[eleccion.motor];
+    const version = info?.version ? ` (${info.version})` : '';
+    const nombre = NOMBRES_MOTOR[eleccion.motor] || eleccion.motor;
+    return `${en ? 'Engine' : 'Motor'}: ${nombre} ${t.ok}${version}`;
   }
   if (eleccion && eleccion.motor) {
-    const s = estados?.[eleccion.motor]?.estado;
-    return `${en ? 'Engine' : 'Motor'}: ${NOMBRE_MOTOR[eleccion.motor]}: ${t[s] || t.desconocido}`;
+    const s = claveEstado(estados?.[eleccion.motor]);
+    const nombre = NOMBRES_MOTOR[eleccion.motor] || eleccion.motor;
+    return `${en ? 'Engine' : 'Motor'}: ${nombre}: ${t[s] || t.desconocido}`;
   }
-  const de = (e) => t[e?.estado] || t.desconocido;
-  return `${en ? 'No engine ready' : 'Ningún motor listo'}: Claude Code (${de(estados?.claude)}), ChatGPT/Codex (${de(estados?.codex)})`;
+  return `${en ? 'No engine ready' : 'Ningún motor listo'}: ${resumenEstadosMotores(estados, idioma)}`;
 }
 
 /**
- * La línea del motor en forma corta, para el tooltip (63 caracteres): «Motor: Claude Code listo»,
- * «Claude: no instalado · Codex: sin sesión» cuando no hay ninguno listo. Lo demás, como `textoBandejaMotor`.
+ * La línea del motor en forma corta, para el tooltip (63 caracteres): «Motor: AGY (Antigravity) listo»,
+ * «Ningún motor de IA listo» cuando no hay ninguno listo. Lo demás, como `textoBandejaMotor` sin la versión.
  */
 export function textoMotorCorto(eleccion, estados, idioma = 'es') {
-  const t = ESTADOS[idioma] || ESTADOS.es;
   if (eleccion && eleccion.error && !eleccion.motor) {
-    const de = (e) => t[e?.estado] || t.desconocido;
-    return `Claude: ${de(estados?.claude)} · Codex: ${de(estados?.codex)}`;
+    return idioma === 'en' ? 'No AI engine ready' : 'Ningún motor de IA listo';
   }
   const larga = textoBandejaMotor(eleccion, estados, idioma);
   return larga.replace(/ \(\d[^)]*\)$/, '');
@@ -711,20 +910,22 @@ export const TEXTOS_AVISOS = {
 
 // ---------- instalador (fase 5, tarea 12) ----------
 
-// F7: la guía de la IA que enseña el instalador (y `cli comprobar-ia`) si ni Claude Code ni Codex están listos. Nunca se
+// F7: la guía de la IA que enseña el instalador (y `cli comprobar-ia`) si ningún motor está listo. Nunca se
 // piden contraseñas ni claves, y no se lanza nada: solo se explica.
 export const GUIA_IA = {
   es: [
-    'Para usar el chat con la IA hace falta Claude Code (con una suscripción Pro o Max de Claude; el plan gratis de Claude no incluye Claude Code) o Codex (con tu cuenta de ChatGPT; también sirve la gratis, aunque llega antes al límite de uso). SnetForever nunca te pedirá contraseñas ni claves.',
-    'Claude Code: instálalo desde claude.com/claude-code. Después abre una terminal, escribe claude, pulsa Intro y luego escribe /login; sigue los pasos en el navegador con tu cuenta de Claude.',
+    'Para usar el chat con la IA hace falta al menos uno de estos motores locales: AGY (Antigravity), T3 Code, Claude Code o Codex (cuenta de ChatGPT). SnetForever nunca te pedirá contraseñas ni claves.',
+    'AGY (Antigravity) y T3 Code: instálalos en tu PC, inicia sesión (en T3 Code abre la app y pulsa «Vincular T3 Code» desde «Configurar motores…» en SnetForever).',
+    'Claude Code: instálalo desde claude.com/claude-code; abre una terminal, escribe claude y luego /login con tu cuenta de Claude (Pro o Max).',
     'Codex: instálalo con npm install -g @openai/codex; después escribe codex login en una terminal y entra con tu cuenta de ChatGPT.',
-    'Cuando termines, pulsa «Volver a comprobar». Puedes seguir sin esto: la guía de leveo funciona igual y el chat se activará cuando inicies sesión.',
+    'Cuando termines, pulsa «Volver a comprobar». Puedes seguir sin esto: la guía de leveo funciona igual y el chat se activará cuando conectes un motor.',
   ],
   en: [
-    'To use the AI chat you need Claude Code (with a Claude Pro or Max subscription; the free Claude plan does not include Claude Code) or Codex (with your ChatGPT account; a free one works too, although it reaches the usage limit sooner). SnetForever will never ask you for passwords or keys.',
-    'Claude Code: install it from claude.com/claude-code. Then open a terminal, type claude, press Enter and then type /login; follow the steps in the browser with your Claude account.',
+    'To use the AI chat you need at least one of these local engines: AGY (Antigravity), T3 Code, Claude Code or Codex (ChatGPT account). SnetForever will never ask you for passwords or keys.',
+    'AGY (Antigravity) and T3 Code: install them on your PC and sign in (for T3 Code, open the app and click "Link T3 Code" in "Configure engines…" in SnetForever).',
+    'Claude Code: install it from claude.com/claude-code; open a terminal, type claude and then /login with your Claude account (Pro or Max).',
     'Codex: install it with npm install -g @openai/codex; then type codex login in a terminal and sign in with your ChatGPT account.',
-    'When you are done, press "Check again". You can go on without this: the levelling guide works the same and the chat will turn on when you sign in.',
+    'When you are done, press "Check again". You can go on without this: the levelling guide works the same and the chat will turn on when you connect an engine.',
   ],
 };
 

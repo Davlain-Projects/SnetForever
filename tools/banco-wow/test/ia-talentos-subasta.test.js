@@ -42,7 +42,7 @@ test('13-nov: con la forma nueva de GetTalentTabInfo (id, nombre, descripción, 
   sinErrores(m);
 });
 
-// 17-nov (TATI decía «no puedo ver tus talentos»): el cliente Forever (motor moderno, tipo de juego «camelot») no tiene
+// 17-nov (la IA decía «no puedo ver tus talentos»): el cliente Forever (motor moderno, tipo de juego «camelot») no tiene
 // GetNumTalentTabs ni GetTalentTabInfo; sus talentos están en el sistema de rasgos (C_Traits, C_ClassTalents,
 // C_SpecializationInfo). Sin ninguna de las dos API, no hay talentos y ctx.talentosFalta lo dice (antes salía nil sin más).
 test('17-nov: sin ninguna API de talentos (o con una que falla), no hay talentos, talentosFalta = true y no hay error', () => {

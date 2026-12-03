@@ -81,6 +81,68 @@ test('motor: a Codex le llega el mcp y a Claude sus herramientas', async () => {
   assert.equal(visto.claude.mcp, undefined);
 });
 
+test('motor respaldo: al pasar entre Codex y Claude cada motor recibe solo sus herramientas', async () => {
+  const paraClaude = { mcpConfig: 'c.json', nombres: HERRAMIENTAS };
+  const ambos = { ...paraClaude, mcp };
+  const estados = { claude: { estado: 'ok' }, codex: { estado: 'ok' } };
+  const baseComun = { iaModelo: 'haiku', sistema: 's', entrada: 'e', programas: { claude: {}, codex: {} }, estados };
+
+  // Codex falla por límite -> Claude recibe solo { mcpConfig, nombres } (nunca { mcp }).
+  let vistoCodex = null;
+  let vistoClaude = null;
+  const r1 = await preguntar({
+    ...baseComun,
+    config: { motor: 'auto', ordenMotores: ['codex', 'claude'] },
+    herramientas: ambos,
+    modulos: {
+      codex: { preguntar: async (_c, o) => { vistoCodex = o; return { ok: false, tipo: 'limite', detalle: 'tope', ms: 1 }; } },
+      claude: { preguntar: async (_c, o) => { vistoClaude = o; return { ok: true, texto: 'ok claude', ms: 1 }; } },
+    },
+  });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.motor, 'claude');
+  assert.deepEqual(vistoCodex.mcp, mcp);
+  assert.equal(vistoCodex.herramientas, undefined);
+  assert.equal(vistoClaude.herramientas, ambos);
+  assert.equal(vistoClaude.herramientas.mcpConfig, paraClaude.mcpConfig);
+  assert.deepEqual(vistoClaude.herramientas.nombres, paraClaude.nombres);
+  assert.equal(vistoClaude.mcp, undefined);
+
+  // Claude falla por límite -> Codex recibe opciones.mcp.
+  vistoCodex = null;
+  vistoClaude = null;
+  const r2 = await preguntar({
+    ...baseComun,
+    config: { motor: 'auto', ordenMotores: ['claude', 'codex'] },
+    herramientas: ambos,
+    modulos: {
+      claude: { preguntar: async (_c, o) => { vistoClaude = o; return { ok: false, tipo: 'limite', detalle: 'tope', ms: 1 }; } },
+      codex: { preguntar: async (_c, o) => { vistoCodex = o; return { ok: true, texto: 'ok codex', ms: 1 }; } },
+    },
+  });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.motor, 'codex');
+  assert.equal(vistoClaude.herramientas, ambos);
+  assert.equal(vistoClaude.herramientas.mcpConfig, paraClaude.mcpConfig);
+  assert.deepEqual(vistoClaude.herramientas.nombres, paraClaude.nombres);
+  assert.deepEqual(vistoCodex.mcp, mcp);
+  assert.equal(vistoCodex.herramientas, undefined);
+
+  // Si solo vino { mcp } (sin mcpConfig), el respaldo a Claude no le pasa un objeto inválido.
+  vistoClaude = null;
+  const r3 = await preguntar({
+    ...baseComun,
+    config: { motor: 'auto', ordenMotores: ['codex', 'claude'] },
+    herramientas: { mcp },
+    modulos: {
+      codex: { preguntar: async () => ({ ok: false, tipo: 'limite', detalle: 'tope', ms: 1 }) },
+      claude: { preguntar: async (_c, o) => { vistoClaude = o; return { ok: true, texto: 'ok', ms: 1 }; } },
+    },
+  });
+  assert.equal(r3.ok, true);
+  assert.equal(vistoClaude.herramientas, undefined);
+});
+
 function listar(extra) {
   const datos = mkdtempSync(join(tmpdir(), 'snf-mcp-'));
   return new Promise((resolver, rechazar) => {

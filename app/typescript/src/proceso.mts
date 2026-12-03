@@ -1,17 +1,41 @@
-// Mecánica común para lanzar los programas de IA del PC (Claude Code y Codex): buscar el programa, lanzarlo sin
-// inyección por cmd.exe, matarlo por su PID (nunca por nombre), limitar la salida a 1 MB y recordar las opciones
-// detectadas. La usan claude.mjs y codex.mjs; aquí no hay nada propio de ningún proveedor.
+// Mecánica común para lanzar los programas de IA del PC (AGY, T3 Code, Claude Code y Codex): buscar el programa,
+// lanzarlo sin inyección por cmd.exe, matarlo por su PID (nunca por nombre), limitar la salida a 1 MB y recordar
+// opciones o conversaciones. La usan agy.mjs, t3.mjs, claude.mjs y codex.mjs; aquí no hay nada propio de ningún proveedor.
 import { spawn, spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { carpetaTrabajo, despejarTrabajo } from './rutas.mjs';
 
 export const MAX_SALIDA = 1024 * 1024; // como mucho 1 MB de salida de la IA
 export const TIEMPO_AYUDA = 30_000;
 // Prefijos de las variables de Anthropic que harían pagar por uso o desviar la llamada (se quitan, sin mirar mayúsculas,
-// en el entorno de los dos motores; claude.mjs conserva CLAUDE_CODE_OAUTH_TOKEN, que no casa con ninguno).
+// en el entorno de los motores; claude.mjs conserva CLAUDE_CODE_OAUTH_TOKEN, que no casa con ninguno).
 export const PREFIJOS_ANTHROPIC = ['ANTHROPIC_', 'CLAUDE_CODE_USE_', 'CLAUDE_CODE_API_KEY_'];
+// Prefijos de claves de API que se quitan del entorno de los motores gestionados (AGY y T3 Code) para no pagar por API.
+export const PREFIJOS_API = [
+  ...PREFIJOS_ANTHROPIC,
+  'CLAUDE_CODE_OAUTH_',
+  'OPENAI_',
+  'AZURE_OPENAI_',
+  'GEMINI_API_',
+  'GOOGLE_API_',
+];
 const VIDA_OPCIONES = 10 * 60_000; // las opciones detectadas se recuerdan 10 minutos (mientras no cambie el programa)
+const MAX_MEMORIA_SESION = 100;
+
+/** Devuelve una copia de `env` sin las variables que empiecen por alguno de `prefijos` (sin mirar mayúsculas). */
+export function limpiarEntorno(env = process.env, { prefijos = PREFIJOS_API, conservar = [] }: {
+  prefijos?: string[];
+  conservar?: string[];
+} = {}) {
+  const mantener = new Set(conservar.map((k) => String(k).toUpperCase()));
+  const salida: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(env || {})) {
+    const mayus = k.toUpperCase();
+    if (mantener.has(mayus) || !prefijos.some((p) => mayus.startsWith(p))) salida[k] = v;
+  }
+  return salida;
+}
 
 // Programas de Windows con ruta absoluta (nunca se busca cmd.exe, taskkill ni where.exe en el PATH).
 export function sistema32(nombre) {
@@ -36,18 +60,36 @@ export function dondeWindows(nombre) {
 }
 
 /**
- * Encuentra un programa: la variable `variable` del entorno (p. ej. SNF_CLAUDE), o el primer `.exe` de `where.exe
- * <nombre>` (y si no hay, el `.cmd`). Devuelve {ruta, tipo: 'exe' | 'cmd' | 'node'} o null. El tipo 'node' (un .mjs/.js)
- * solo sirve para las pruebas.
+ * Encuentra un programa: la variable `variable` del entorno (p. ej. SNF_CLAUDE), opcionalmente `rutaConfig`,
+ * el primer `.exe` de `where.exe <nombre>` (y si no hay, el `.cmd`), o el primer fallback existente en `fallbacks`.
+ * Devuelve {ruta, tipo: 'exe' | 'cmd' | 'node'} o null. El tipo 'node' (un .mjs/.js) solo sirve para las pruebas.
  */
-export function resolverPrograma(nombre, variable, { env = process.env, donde = dondeWindows } = {}) {
-  if (env[variable]) return { ruta: env[variable], tipo: tipoDe(env[variable]) };
+export function resolverPrograma(nombre, variable, {
+  env = process.env,
+  donde = dondeWindows,
+  rutaConfig,
+  fallbacks = [],
+  existe = existsSync,
+}: {
+  env?: Record<string, string | undefined>;
+  donde?: (nombre: string) => string[];
+  rutaConfig?: string;
+  fallbacks?: string[];
+  existe?: (ruta: string) => boolean;
+} = {}) {
+  const deEnv = typeof env?.[variable] === 'string' ? env[variable].trim() : '';
+  if (deEnv) return { ruta: deEnv, tipo: tipoDe(deEnv) };
+  const deConfig = typeof rutaConfig === 'string' ? rutaConfig.trim() : '';
+  if (deConfig) return { ruta: deConfig, tipo: tipoDe(deConfig) };
   const lista = (donde(nombre) || []).filter(Boolean);
   const termina = (x) => lista.find((r) => r.toLowerCase().endsWith(x));
   const exe = termina('.exe');
   if (exe) return { ruta: exe, tipo: 'exe' };
   const cmd = termina('.cmd');
   if (cmd) return { ruta: cmd, tipo: 'cmd' };
+  for (const fb of Array.isArray(fallbacks) ? fallbacks : []) {
+    if (typeof fb === 'string' && fb.trim() && existe(fb)) return { ruta: fb, tipo: tipoDe(fb) };
+  }
   return null;
 }
 
@@ -62,8 +104,8 @@ export function argumentoValidoCmd(a) {
 
 const comillas = (a) => `"${a}"`;
 
-function lanzar(c, args, env) {
-  const base = { cwd: carpetaTrabajo(), env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] };
+function lanzar(c, args, env, cwd) {
+  const base = { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] as ['pipe', 'pipe', 'pipe'] };
   if (c.tipo === 'cmd') {
     // En cmd.exe no hay forma fiable de escapar: lo que no sea seguro no se lanza.
     if (![c.ruta, ...args].every(argumentoValidoCmd)) throw Object.assign(new Error('argumento no válido para cmd.exe'), { code: 'ARG_NO_VALIDO' });
@@ -95,25 +137,38 @@ export function matar(hijo) {
 }
 
 /**
- * Ejecuta `<programa> <args>` en la carpeta de trabajo (antes se despeja) con el entorno `env`, que es obligatorio
- * (cada motor pasa el suyo, ya limpio). Resuelve siempre: {codigo, stdout, stderr, tiempo, truncado, error}.
+ * Ejecuta `<programa> <args>` en la carpeta de trabajo (antes se despeja salvo `despejar: false`) con el entorno `env`,
+ * que es obligatorio (cada motor pasa el suyo, ya limpio). Resuelve siempre: {codigo, stdout, stderr, tiempo, truncado, error}.
  */
-export function ejecutar(c, args, { entrada, tiempoMax = TIEMPO_AYUDA, env, maxBytes = MAX_SALIDA }: {
+export function ejecutar(c, args, { entrada, tiempoMax = TIEMPO_AYUDA, env, maxBytes = MAX_SALIDA, cwd, despejar = true }: {
   entrada?: any;
-  tiempoMax?: typeof TIEMPO_AYUDA;
+  tiempoMax?: number;
   env?: any;
-  maxBytes?: typeof MAX_SALIDA;
+  maxBytes?: number;
+  cwd?: string;
+  despejar?: boolean;
 } = {}) {
   return new Promise<{ codigo: number | null; stdout: string; stderr: string; tiempo: boolean; truncado: boolean; error: string | null }>((resolver) => {
     let hijo;
     try {
       if (!env) throw Object.assign(new Error('falta el entorno'), { code: 'SIN_ENTORNO' });
-      try {
-        despejarTrabajo(); // la IA siempre se lanza en una carpeta vacía
-      } catch (e) {
-        throw Object.assign(new Error('carpeta de trabajo'), { code: e.code === 'DATOS' ? 'DATOS' : 'TRABAJO' });
+      const envTrabajo = env && env.SNF_DATOS ? env : process.env;
+      let dir = cwd;
+      if (despejar) {
+        try {
+          despejarTrabajo({ env: envTrabajo }); // la IA siempre se lanza en una carpeta vacía
+        } catch (e) {
+          throw Object.assign(new Error('carpeta de trabajo'), { code: e.code === 'DATOS' ? 'DATOS' : 'TRABAJO' });
+        }
       }
-      hijo = lanzar(c, args, env);
+      if (!dir) {
+        try {
+          dir = carpetaTrabajo(envTrabajo);
+        } catch (e) {
+          throw Object.assign(new Error('carpeta de trabajo'), { code: e.code === 'DATOS' ? 'DATOS' : 'TRABAJO' });
+        }
+      }
+      hijo = lanzar(c, args, env, dir);
     } catch (e) {
       resolver({ codigo: null, stdout: '', stderr: '', tiempo: false, truncado: false, error: e.code || 'SPAWN' });
       return;
@@ -222,12 +277,42 @@ export function objetosJson(texto) {
 // ---------- memoria de opciones ----------
 
 /**
- * Memoria de la información de un programa (versión, opciones…). `detectar(c, quedan)` la obtiene ejecutando el
- * programa (`quedan()` da el tiempo que le queda, ya recortado a 30 s) y devuelve un objeto o {error}. Se recuerda por
- * ruta mientras el programa no cambie (misma fecha de modificación) y no pasen 10 minutos. `limite` es el tiempo máximo
- * que se le deja a la detección (cuenta dentro del tiempo de la pregunta). Si falla, {error, opciones: Set vacío}.
+ * Dos usos:
+ * 1. Con `detectar(c, quedan)`: memoria de la información de un programa (versión, opciones…). Se recuerda por
+ *    ruta mientras el programa no cambie (misma fecha de modificación) y no pasen 10 minutos.
+ * 2. Sin función (`crearMemoria()` o `crearMemoria({ maxEntradas })`): memoria en RAM por clave (p. ej. `pj` ->
+ *    `conversation_id` o `threadId`), acotada a `maxEntradas` entradas por recencia.
  */
-export function crearMemoria(detectar) {
+export function crearMemoria(detectar?: any): any {
+  if (typeof detectar !== 'function') {
+    const max = Number.isInteger(detectar?.maxEntradas) && detectar.maxEntradas > 0 ? detectar.maxEntradas : MAX_MEMORIA_SESION;
+    const sesiones = new Map<string, string>();
+    const normalizar = (clave: any) => (typeof clave === 'string' && clave.trim() ? clave.trim() : '');
+    return {
+      obtener(clave: any) {
+        const k = normalizar(clave);
+        return k ? sesiones.get(k) ?? null : null;
+      },
+      guardar(clave: any, valor: any) {
+        const k = normalizar(clave);
+        const v = typeof valor === 'string' && valor.trim() ? valor.trim() : '';
+        if (!k || !v) return;
+        sesiones.delete(k);
+        sesiones.set(k, v);
+        while (sesiones.size > max) sesiones.delete(sesiones.keys().next().value);
+      },
+      borrar(clave: any) {
+        const k = normalizar(clave);
+        if (k) sesiones.delete(k);
+      },
+      limpiar() {
+        sesiones.clear();
+      },
+      olvidar() {
+        sesiones.clear();
+      },
+    };
+  }
   const mapa = new Map(); // ruta -> {mtime, t, ...información}
   return {
     olvidar() {

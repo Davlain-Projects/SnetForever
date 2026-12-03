@@ -31,13 +31,13 @@ const filasMenu = (m) => m.lua(`(function() local t = {}
 
 // Los grupos de los datos reales (SNF_RUTAS.grupos, conversor 2026.11.10.6) y lo que se ve en cada idioma.
 const GRUPOS = [
-  ['RestedXP Forever Guide (A)', 'RestedXP Forever (Alianza)', 'RestedXP Forever (Alliance)'],
-  ['RestedXP Forever Guide (H)', 'RestedXP Forever (Horda)', 'RestedXP Forever (Horde)'],
-  ['RestedXP Forever Dungeon Guide (A)', 'RestedXP Forever con mazmorras (Alianza)', 'RestedXP Forever with dungeons (Alliance)'],
-  ['RestedXP Forever Dungeon Guide (H)', 'RestedXP Forever con mazmorras (Horda)', 'RestedXP Forever with dungeons (Horde)'],
-  ['RestedXP ADV AoE Alliance Mage', 'RestedXP Mago AoE avanzado (Alianza)', 'RestedXP ADV AoE Mage (Alliance)'],
-  ['RestedXP Alliance Mage', 'RestedXP Mago (Alianza)', 'RestedXP Mage (Alliance)'],
-  ['RestedXP Horde Mage AoE', 'RestedXP Mago AoE (Horda)', 'RestedXP Mage AoE (Horde)'],
+  ['RestedXP Forever Guide (A)', 'SnetForever (Alianza)', 'SnetForever (Alliance)'],
+  ['RestedXP Forever Guide (H)', 'SnetForever (Horda)', 'SnetForever (Horde)'],
+  ['RestedXP Forever Dungeon Guide (A)', 'SnetForever con mazmorras (Alianza)', 'SnetForever with dungeons (Alliance)'],
+  ['RestedXP Forever Dungeon Guide (H)', 'SnetForever con mazmorras (Horda)', 'SnetForever with dungeons (Horde)'],
+  ['RestedXP ADV AoE Alliance Mage', 'SnetForever Mago AoE avanzado (Alianza)', 'SnetForever ADV AoE Mage (Alliance)'],
+  ['RestedXP Alliance Mage', 'SnetForever Mago (Alianza)', 'SnetForever Mage (Alliance)'],
+  ['RestedXP Horde Mage AoE', 'SnetForever Mago AoE (Horda)', 'SnetForever Mage AoE (Horde)'],
   ['Skyrim Horde Mage AoE (EN)', 'Skyrim Mago AoE (Horda)', 'Skyrim Mage AoE (Horde)'],
   ['Skyrim Horde 22-30 (EN)', 'Skyrim Horda 22-30', 'Skyrim Horde 22-30'],
   ['Skyrim Horde 30-40 (EN)', 'Skyrim Horda 30-40', 'Skyrim Horde 30-40'],
@@ -99,8 +99,8 @@ test('D3: en el menú «Elegir guía» el grupo se ve traducido y al pulsarlo se
   }
 });
 
-test('D3: con los datos reales, el menú de el druida de prueba en español no contiene «(EN)» ni «Horde»; en inglés, ningún «(EN)»', conDatos, () => {
-  for (const [guardado, prohibidas] of [[ES, ['(EN)', 'Horde']], [EN, ['(EN)']]]) {
+test('D3: con los datos reales, el menú de el druida de prueba en español no contiene «(EN)», «Horde», «RestedXP» ni «RXP»; en inglés, ningún «(EN)», «RestedXP» ni «RXP»', conDatos, () => {
+  for (const [guardado, prohibidas] of [[ES, ['(EN)', 'Horde', 'RestedXP', 'RXP']], [EN, ['(EN)', 'RestedXP', 'RXP']]]) {
     const m = nuevaMaquina({ datos: [TOC_RUTAS, TOC_MISIONES], jugador: DRUIDA_SKYBORNE, guardado });
     m.lua(`${V}.crear()`);
     abrirGuias(m);
@@ -126,4 +126,29 @@ test('D3: con los datos reales, el menú de el druida de prueba en español no c
     }
     sinErrores(m);
   }
+});
+
+test('guias sin marca externa: grupos importados y títulos con RestedXP/RXP se muestran limpios en ES y EN', () => {
+  const es = nuevaMaquina({ guardado: ES });
+  const en = nuevaMaquina({ guardado: EN });
+  assert.equal(tituloGrupo(es, 'Mis guías RXP · RestedXP Forever Guide (H)'), 'Mis guías · SnetForever (Horda)');
+  assert.equal(tituloGrupo(en, 'Mis guías RXP · RestedXP Forever Guide (H)'), 'My guides · SnetForever (Horde)');
+  assert.equal(tituloGrupo(es, 'Mis guías · Ruta de prueba'), 'Mis guías · Ruta de prueba');
+  assert.equal(tituloGrupo(en, 'Mis guías · Ruta de prueba'), 'My guides · Ruta de prueba');
+  assert.equal(tituloGrupo(es, 'Mis guías RXP · RXP Forever Dungeon Quests (A)'), 'Mis guías · Misiones de mazmorra (Alianza)');
+  assert.equal(tituloGrupo(en, 'Mis guías RXP · RXP Forever Dungeon Quests (A)'), 'My guides · Dungeon quests (Alliance)');
+  assert.equal(
+    es.lua('SnetForever.Guias.limpiarMarcaExterna("Ruta de Tuercespina: lo que falta (RXP 35-37) (Horda)")'),
+    'Ruta de Tuercespina: lo que falta (35-37) (Horda)',
+  );
+  es.ponerGuia(guiaDePrueba([{ elementos: [{ t: 'accept', q: 788 }] }], {
+    clave: 'IA\\Ruta de Tuercespina',
+    grupo: 'IA',
+    nombre: 'Ruta de Tuercespina: lo que falta (RXP 35-37) (Horda)',
+    titulo: { es: 'Ruta de Tuercespina: lo que falta (RXP 35-37) (Horda)', en: 'Stranglethorn route (RXP 35-37)' },
+    niveles: [35, 37],
+  }));
+  assert.equal(es.lua('SnetForever.Guias.titulo("IA\\\\Ruta de Tuercespina")'), 'Ruta de Tuercespina: lo que falta (35-37) (Horda)');
+  sinErrores(es);
+  sinErrores(en);
 });
