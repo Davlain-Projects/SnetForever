@@ -148,7 +148,7 @@ test('API.infoObjeto y API.estadisticas: de una id o de un enlace; nil sin cach√
   m.itemInfo(25, { nombre: 'Worn Shortsword', calidad: 1, nivel: 2, equipa: 'INVTYPE_WEAPON', precio: 7,
     apilado: 1, estadisticas: { ITEM_MOD_STAMINA_SHORT: 1 } });
   m.itemInfo(26, { nombre: 'Camisa' });
-  assert.deepEqual(m.lua(`${API}.infoObjeto(25)`), { nombre: 'Worn Shortsword', ca: 1, nv: 2, h: 'INVTYPE_WEAPON', pv: 7, apilado: 1 });
+  assert.deepEqual(m.lua(`${API}.infoObjeto(25)`), { nombre: 'Worn Shortsword', ca: 1, nv: 2, req: 0, h: 'INVTYPE_WEAPON', pv: 7, apilado: 1 });
   assert.equal(m.lua(`${API}.infoObjeto("item:25")`).nombre, 'Worn Shortsword');
   assert.equal(m.lua(`${API}.infoObjeto(999)`), undefined);
   assert.deepEqual(m.lua(`${API}.estadisticas("item:25")`), { ITEM_MOD_STAMINA_SHORT: 1 });
