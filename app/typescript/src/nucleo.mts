@@ -37,7 +37,7 @@ import { CARPETA_GUIAS } from './biblioteca/indice.mjs';
 import { CARPETA_ENLACES, textoDePagina } from './biblioteca/enlaces.mjs';
 import { construirRutaZona, resolverZona } from './rutaZona.mjs';
 import * as motorReal from './motor.mjs';
-import { MOTORES } from './motor.mjs';
+import { MOTORES, ordenMotoresDe } from './motor.mjs';
 import { comprobar as comprobarAgy, resolverAgy } from './agy.mjs';
 import { comprobar as comprobarT3, resolverT3 } from './t3.mjs';
 import { comprobar as comprobarClaude, resolverClaude } from './claude.mjs';
@@ -1300,28 +1300,49 @@ export function crearNucleo({
       const b = await obtenerBase();
       const { datosTurno, pjRuta } = await datosDelTurno(b, { pj, id, mensaje, idioma, recordar: true });
       // Tarea 14: el turno de las herramientas antes de preguntar (si no se puede, sin ellas). Con Claude, su mcp.json;
-      // 22-nov: con Codex, el mismo servidor con solo las que leen.
+      // 22-nov: con Codex, el mismo servidor con solo las que leen. Si hay varios candidatos listos en modo auto, se
+      // prepara lo propio de cada motor para que el respaldo no herede un objeto incompatible.
+      const candidatos = MOTORES.includes(cfg?.motor)
+        ? [eleccion.motor]
+        : ordenMotoresDe(cfg).filter((m) => estadoDe(est, m) === 'ok');
       let conHerramientas = null;
       let aviso = null;
-      if (herramientas === true && (eleccion.motor === 'claude' || eleccion.motor === 'codex')) {
+      const avisoPorMotor: Record<string, string> = {};
+      if (herramientas === true && candidatos.some((m) => m === 'claude' || m === 'codex')) {
         try {
           await escribirTurno(datos, turnoDe(mensaje, { carpetaBase }), { fs });
-          conHerramientas = eleccion.motor === 'codex'
-            ? { mcp: mcpCodex(datos) }
-            : { mcpConfig: asegurarMcpHerramientas(datos, { fs }), nombres: HERRAMIENTAS };
+          let paraClaude = null;
+          if (candidatos.includes('claude')) {
+            try {
+              paraClaude = { mcpConfig: asegurarMcpHerramientas(datos, { fs }), nombres: HERRAMIENTAS };
+            } catch (e) {
+              avisoPorMotor.claude = 'no_arrancaron';
+              log('aviso', `mensaje ${id}: herramientas claude sin preparar (${e?.code || e?.name || 'Error'})`);
+            }
+          }
+          const paraCodex = candidatos.includes('codex') ? { mcp: mcpCodex(datos) } : null;
+          if (paraClaude || paraCodex) {
+            conHerramientas = { ...(paraClaude || {}), ...(paraCodex || {}) };
+          }
         } catch (e) {
-          aviso = 'no_arrancaron';
+          avisoPorMotor.claude = 'no_arrancaron';
+          avisoPorMotor.codex = 'no_arrancaron';
           log('aviso', `mensaje ${id}: herramientas sin preparar (${e?.code || e?.name || 'Error'})`);
         }
       }
       // Prueba B: solo si la pregunta va de verdad con las herramientas, la entrada lleva la línea que pide usarlas.
-      const entrada = construirEntrada({ datos: datosTurno.datos, historial: recientes(pj), texto, herramientas: Boolean(conHerramientas) });
+      const tieneHerramientas = (m: string) => (m === 'claude' ? Boolean(conHerramientas?.mcpConfig) : m === 'codex' ? Boolean(conHerramientas?.mcp) : false);
+      const entradaCon = construirEntrada({ datos: datosTurno.datos, historial: recientes(pj), texto, herramientas: true });
+      const entradaSin = construirEntrada({ datos: datosTurno.datos, historial: recientes(pj), texto, herramientas: false });
+      const entrada = tieneHerramientas(eleccion.motor) ? entradaCon : entradaSin;
+      const entradaDeMotor = (m: string) => (tieneHerramientas(m) ? entradaCon : entradaSin);
       const r = await motor.preguntar({
         config: cfg,
         estados: est,
         iaModelo: mensaje.modelo,
         sistema: SISTEMA,
         entrada,
+        entradaDeMotor,
         nueva: mensaje.nueva === true,
         pj,
         env: envEfectivo(),
@@ -1340,7 +1361,10 @@ export function crearNucleo({
         log('aviso', `mensaje ${id}: ${m} ${eleccion.modelo} error ${tipo} en ${ahora() - t0} ms`);
         return { parcial: { t: 'error', tipo, texto: textoDe(tipo, r?.detalle, idioma, m), motor: m } };
       }
-      if (herramientas === true) aviso = avisoHerramientas(r, conHerramientas, texto) ?? aviso;
+      if (herramientas === true) {
+        aviso = avisoPorMotor[r.motor] ?? null;
+        aviso = avisoHerramientas(r, tieneHerramientas(r.motor) ? conHerramientas : null, texto) ?? aviso;
+      }
       if (aviso) log('aviso', `mensaje ${id}: herramientas ${aviso}`);
       const { parcial, historia, quitados } = await armar({
         b, pj, id, texto, idioma, datosTurno, pjRuta, textoIA: r.texto, leidas: r.paginas ?? null, nombreMotor: r.motor, aviso,

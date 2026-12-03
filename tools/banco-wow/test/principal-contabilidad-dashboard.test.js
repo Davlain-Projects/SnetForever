@@ -42,6 +42,8 @@ function prepararMaquina(opciones = {}) {
 }
 
 function sembrarInventarioYLedger(m) {
+  m.bolsa(0, 1, { id: LINO, n: 10 });
+  m.bolsa(0, 2, { id: LANA, n: 5 });
   m.lua(`
     SnetForever.Guardado.preparar()
     SnetForeverCuenta.comercio.inventario = {
@@ -451,5 +453,52 @@ test('Dashboard: KPIs, cambio de rango (1D/7D/30D/Todo), barras proporcionales, 
 
   // Cero OnUpdate en todo el Dashboard
   assert.equal(contarOnUpdate(m, `${DASH}.pagina`), 0, 'Dashboard no debe tener ningún OnUpdate');
+  sinErrores(m);
+});
+
+test('Dashboard y Contabilidad distinguen bolsas vacías en vivo de una lectura no disponible', () => {
+  const m = prepararMaquina();
+  sembrarInventarioYLedger(m);
+  m.lua(`${P}.abrir("dashboard")`);
+  assert.equal(m.lua(`${DASH}.pagina.cards[2].value:GetText()`), m.lua('SnetForever.Tema.dinero(46000)'));
+
+  // Vaciamos las bolsas en vivo sin tocar el snapshot guardado (pj["Zula-Normal"].bolsas):
+  // debe bajar 10*500 + 5*1200 = 11000 (de 46000 a 35000) y en Contabilidad LINO.bags = 0 y LANA desaparece.
+  m.bolsa(0, 1, null);
+  m.bolsa(0, 2, null);
+  m.disparar('BAG_UPDATE_DELAYED');
+  assert.equal(m.lua(`${DASH}.pagina.cards[2].value:GetText()`), m.lua('SnetForever.Tema.dinero(35000)'));
+
+  m.lua(`${P}.elegir("contabilidad")`);
+  const filasVacias = m.lua(`(function()
+    local t = ${CONT}.pagina.list
+    local out = {}
+    for i = 1, t:cuantas() do
+      local r = t:fila(i)
+      out[r.item] = { total = r.total, bags = r.bags }
+    end
+    return out
+  end)()`);
+  assert.deepEqual(filasVacias[LINO], { total: 45, bags: 0 });
+  assert.equal(filasVacias[LANA], undefined);
+
+  // Si la API no puede leer huecos de bolsas (0 huecos), entonces sí usa el snapshot guardado.
+  m.lua(`
+    local origHuecos = SnetForever.API.huecosBolsa
+    SnetForever.API.huecosBolsa = function() return 0 end
+    ${P}.elegir("dashboard")
+    BANCO.dashFallback = ${DASH}.pagina.cards[2].value:GetText()
+    ${P}.elegir("contabilidad")
+    local t = ${CONT}.pagina.list
+    BANCO.contFallback = {}
+    for i = 1, t:cuantas() do
+      local r = t:fila(i)
+      BANCO.contFallback[r.item] = { total = r.total, bags = r.bags }
+    end
+    SnetForever.API.huecosBolsa = origHuecos
+  `);
+  assert.equal(m.lua('BANCO.dashFallback'), m.lua('SnetForever.Tema.dinero(46000)'));
+  assert.deepEqual(m.lua(`BANCO.contFallback[${LINO}]`), { total: 55, bags: 10 });
+  assert.deepEqual(m.lua(`BANCO.contFallback[${LANA}]`), { total: 5, bags: 5 });
   sinErrores(m);
 });

@@ -330,12 +330,17 @@ function Envio.enviar(texto)
   local id = sesion .. "-" .. string.format("%d", n)
   limpio = cortarUtf8(limpio, TEXTO_MAX)
   local modelo = SNF.Ajustes.get("ia.modelo")
+  if SNF.Chat and type(SNF.Chat.modeloEnvio) == "function" then
+    modelo = SNF.Chat.modeloEnvio(modelo)
+  else
+    modelo = SNF.Ajustes.modeloIaValido(modelo) and modelo or "haiku"
+  end
   local pj = SNF.Personaje.clave()
   local mensaje = {
     v = 1,
     pj = pj,
     idioma = SNF.L.idioma(),
-    modelo = SNF.Ajustes.modeloIaValido(modelo) and modelo or "haiku", -- lo raro, el rápido
+    modelo = modelo, -- lo raro o ajeno al motor activo, normalizado
     nueva = nuevaPendiente or nil,
     texto = limpio,
     refs = refs,

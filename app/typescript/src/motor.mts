@@ -138,6 +138,7 @@ export async function preguntar({
   iaModelo,
   sistema,
   entrada,
+  entradaDeMotor,
   nueva,
   pj,
   trabajo,
@@ -152,6 +153,7 @@ export async function preguntar({
   iaModelo?: any;
   sistema?: any;
   entrada?: any;
+  entradaDeMotor?: (motor: string) => any;
   nueva?: boolean;
   pj?: string;
   trabajo?: string;
@@ -185,13 +187,14 @@ export async function preguntar({
     const motor = candidatos[i];
     const modelo = traducirModelo(motor, iaModelo);
     const c = resolverPara(motor, config, env, programas);
+    const entradaMotor = typeof entradaDeMotor === 'function' ? entradaDeMotor(motor) : entrada;
     let r: any;
     if (motor === 'agy') {
       r = await m.agy.preguntar({
         programa: c,
         iaModelo: modelo,
         sistema,
-        entrada,
+        entrada: entradaMotor,
         nueva,
         pj,
         trabajo,
@@ -205,7 +208,7 @@ export async function preguntar({
         programa: c,
         iaModelo: modelo,
         sistema,
-        entrada,
+        entrada: entradaMotor,
         nueva,
         pj,
         trabajo,
@@ -223,15 +226,20 @@ export async function preguntar({
         configClaude?: any;
         herramientas?: any;
         mcp?: any;
-      } = { modelo, sistema, entrada, tiempoMax };
+      } = { modelo, sistema, entrada: entradaMotor, tiempoMax };
       if (motor === 'codex') {
         opciones.sistema = neutralizarError(sistema);
-        opciones.entrada = neutralizarError(entrada);
+        opciones.entrada = neutralizarError(entradaMotor);
         opciones.config = config;
-        if (herramientas?.mcp) opciones.mcp = herramientas.mcp;
+        const mcp = herramientas?.codex?.mcp ?? herramientas?.mcp;
+        if (mcp) opciones.mcp = mcp;
       } else {
         opciones.configClaude = config?.claude;
-        if (herramientas) opciones.herramientas = herramientas;
+        const hClaude = herramientas?.claude
+          ?? (typeof herramientas?.mcpConfig === 'string'
+            ? { mcpConfig: herramientas.mcpConfig, ...(herramientas.nombres !== undefined ? { nombres: herramientas.nombres } : {}) }
+            : (herramientas && !('mcp' in herramientas) && !('codex' in herramientas) ? herramientas : null));
+        if (hClaude) opciones.herramientas = hClaude;
       }
       r = await m[motor].preguntar(c, opciones);
     }

@@ -109,16 +109,18 @@ local function scanLiveBags()
   local counts = {}
   local inv = rawget(SNF, "InventarioCuenta")
   local api = SNF.API
-  if type(inv) ~= "table" or type(inv.bolsas) ~= "function" or not api then
-    return counts
+  if type(inv) ~= "table" or type(inv.bolsas) ~= "function" or not api or type(api.huecosBolsa) ~= "function" then
+    return counts, false
   end
   local bags = inv.bolsas("bolsasPropias")
-  if type(bags) ~= "table" then
-    return counts
+  if type(bags) ~= "table" or #bags == 0 then
+    return counts, false
   end
+  local readable = false
   for _, bag in ipairs(bags) do
-    local slots = api.huecosBolsa and api.huecosBolsa(bag)
+    local slots = api.huecosBolsa(bag)
     if type(slots) == "number" and slots > 0 then
+      readable = true
       for slot = 1, math.floor(slots) do
         local info = api.infoContenedor and api.infoContenedor(bag, slot)
         if type(info) == "table" and type(info.id) == "number" and info.id > 0 then
@@ -127,7 +129,7 @@ local function scanLiveBags()
       end
     end
   end
-  return counts
+  return counts, readable
 end
 
 local function addMapIds(map, set)
@@ -154,15 +156,16 @@ local function inventoryValue()
   local myKey = (myName and realm) and (myName .. "-" .. realm) or nil
 
   local ids = {}
-  local liveBags = scanLiveBags()
-  local hasLiveBags = next(liveBags) ~= nil
+  local liveBags, hasLiveBags = scanLiveBags()
   addMapIds(liveBags, ids)
 
   local pj = type(inv) == "table" and type(inv.pj) == "table" and inv.pj or {}
   if realm then
     for key, char in pairs(pj) do
       if type(key) == "string" and type(char) == "table" and sameRealm(char.reino, realm) then
-        addMapIds(char.bolsas, ids)
+        if key ~= myKey or not hasLiveBags then
+          addMapIds(char.bolsas, ids)
+        end
         addMapIds(char.banco, ids)
         addMapIds(char.correo, ids)
       end

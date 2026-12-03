@@ -381,26 +381,6 @@ local function motor()
   return nil
 end
 
-local function guardarMotor(registro)
-  local m = type(registro) == "table" and registro.motor or nil
-  if type(m) ~= "string" or esSecreto(m) then
-    return
-  end
-  if MOTORES[m] and guardadoIa() then
-    guardadoIa().motor = m
-  end
-end
-
-local function guardarMotorCabecera(estado)
-  local m = type(estado) == "table" and estado.motorNombre or nil
-  if type(m) ~= "string" or esSecreto(m) then
-    return
-  end
-  if MOTORES[m] and guardadoIa() then
-    guardadoIa().motor = m
-  end
-end
-
 -- Texto y nombre en Claude de cada modelo; lo raro se enseña como el rápido, que es lo que manda ia/envio.lua.
 local MODELOS = {
   haiku = {"MODELO_HAIKU", "Haiku"},
@@ -449,6 +429,82 @@ local function modelosDinamicos(m)
       and e.modeloDefectoNombre ~= "" and e.modeloDefectoNombre or nil
   local textoAuto = defectoNombre and L.t("MODELO_APP_CON_NOMBRE", defectoNombre) or L.t("MODELO_APP_DEFECTO")
   return lista, textoAuto
+end
+
+local function normalizarModeloMotor(m)
+  local actual = Ajustes.get("ia.modelo")
+  local dinamica = modelosDinamicos(m)
+  if dinamica then
+    if actual == "auto" then
+      return
+    end
+    for _, item in ipairs(dinamica) do
+      if item.valor == actual then
+        return
+      end
+    end
+    Ajustes.set("ia.modelo", "auto")
+    return
+  end
+  if actual ~= "auto" and not MODELOS[actual] then
+    Ajustes.set("ia.modelo", "haiku")
+  end
+end
+
+local function guardarMotor(registro)
+  local m = type(registro) == "table" and registro.motor or nil
+  if type(m) ~= "string" or esSecreto(m) then
+    return
+  end
+  local g = guardadoIa()
+  if MOTORES[m] and g then
+    local anterior = g.motor
+    g.motor = m
+    if anterior ~= nil and anterior ~= m then
+      normalizarModeloMotor(m)
+    end
+  end
+end
+
+local function guardarMotorCabecera(estado)
+  local m = type(estado) == "table" and estado.motorNombre or nil
+  if type(m) ~= "string" or esSecreto(m) then
+    return
+  end
+  local g = guardadoIa()
+  if MOTORES[m] and g then
+    local anterior = g.motor
+    g.motor = m
+    if anterior ~= nil and anterior ~= m then
+      normalizarModeloMotor(m)
+    end
+  end
+end
+
+function Chat.modeloEnvio(valor)
+  if not Ajustes.modeloIaValido(valor) then
+    return "haiku"
+  end
+  local m = motor()
+  if m == nil then
+    return valor
+  end
+  local dinamica = modelosDinamicos(m)
+  if dinamica then
+    if valor == "auto" then
+      return "auto"
+    end
+    for _, item in ipairs(dinamica) do
+      if item.valor == valor then
+        return valor
+      end
+    end
+    return "auto"
+  end
+  if valor == "auto" or MODELOS[valor] then
+    return valor
+  end
+  return "haiku"
 end
 
 function Chat.opcionesModelo()

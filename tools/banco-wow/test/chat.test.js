@@ -1534,3 +1534,47 @@ test('modelos dinámicos: los 4 motores usan estado.modelos (con respaldo clási
   assert.equal(m.lua(`${CH}.textoModelo("opus")`), 'Most capable (T3 Code)');
   sinErrores(m);
 });
+
+test('cambio de motor normaliza ia.modelo ajeno y Envio.enviar manda auto acorde al texto mostrado', () => {
+  const m = nuevaMaquina();
+  m.lua('SnetForever.Ajustes.set("idioma", "es")');
+  m.lua(`${CH}.abrir()`);
+
+  // 1. Con T3 Code activo, el jugador elige un modelo provider/model.
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "t3", modelosMotor = "t3",
+    modelos = {
+      {id = "claudeAgent/claude-opus-5-5", nombre = "Claude · Claude Opus 5.5"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claudeAgent/claude-opus-5-5")');
+  assert.equal(m.lua(`${CH}.modeloEnvio("claudeAgent/claude-opus-5-5")`), 'claudeAgent/claude-opus-5-5');
+
+  // 2. Cambia a Claude (defecto Opus 5.5): normaliza ia.modelo a "auto" y modeloEnvio devuelve "auto".
+  m.lua(`SnetForever.Buzon.estadoApp = function() return {
+    motor = "ok", motorNombre = "claude", modelosMotor = "claude",
+    modeloDefectoNombre = "Claude Opus 5.5",
+    modelos = {
+      {id = "claude-opus-5-5", nombre = "Claude Opus 5.5"},
+      {id = "claude-sonnet-5-5", nombre = "Claude Sonnet 5.5"},
+    },
+  } end`);
+  m.lua('SnetForever.Eventos.emitir("SNF_IA_CABECERA", SnetForever.Buzon.estadoApp())');
+  assert.equal(m.lua('SnetForever.Ajustes.get("ia.modelo")'), 'auto');
+  assert.equal(m.lua(`${CH}.textoModelo("auto")`), 'App (Claude Opus 5.5)');
+  assert.equal(m.lua(`${CH}.modeloEnvio("claudeAgent/claude-opus-5-5")`), 'auto');
+
+  // 3. Incluso si un slug ajeno quedó guardado antes de cambiar, Envio.enviar manda "auto" (nunca el slug de otro motor).
+  m.lua('SnetForever.Ajustes.set("ia.modelo", "claudeAgent/claude-opus-5-5")');
+  m.lua(`
+    rawset(_G, "ULTIMO_MSG_CHAT", nil)
+    SnetForever.Buzon.proxima = function() return 1 end
+    local orig = SnetForever.JSON.codificar
+    SnetForever.JSON.codificar = function(t) ULTIMO_MSG_CHAT = t; return orig(t) end
+  `);
+  const ok = m.lua('SnetForever.Envio.enviar("hola")');
+  assert.equal(ok, true);
+  assert.equal(m.lua('ULTIMO_MSG_CHAT.modelo'), 'auto');
+  sinErrores(m);
+});

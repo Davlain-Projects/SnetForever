@@ -1193,6 +1193,29 @@ test('prueba B: con herramientas pedidas pero sin poder preparar mcp.json, la pr
   assert.ok(!w.llamadas[0].entrada.includes(LINEA_HERRAMIENTAS));
 });
 
+test('tarea 14 respaldo: con ordenMotores [codex, claude] y herramientas, al fallar codex por límite claude recibe sus herramientas válidas', async () => {
+  let vistoCodex = null;
+  const x = nucleo({
+    herramientas: true,
+    carpetaBase,
+    config: { motor: 'auto', ordenMotores: ['codex', 'claude'] },
+    comprobar: { claude: async () => OK, codex: async () => OK },
+    codex: async (o) => {
+      vistoCodex = o;
+      return { ok: false, tipo: 'limite', detalle: 'tope', ms: 1 };
+    },
+  });
+  await x.nucleo.recibirTrama(tramaT14({ id: 'a3f1-9', texto: 'creame una guía de mi nivel' }));
+  const reg = registroDe('a3f1-9');
+  assert.equal(reg.t, 'respuesta', JSON.stringify(reg));
+  assert.equal(reg.motor, 'claude');
+  assert.ok(vistoCodex?.mcp, 'codex recibe su mcp');
+  assert.equal(vistoCodex?.herramientas, undefined);
+  assert.equal(x.llamadas.length, 2);
+  assert.deepEqual(x.llamadas[1].herramientas, { mcpConfig: rutaMcp(h.datos), nombres: HERRAMIENTAS });
+  assert.equal(x.llamadas[1].mcp, undefined);
+});
+
 test('tarea 14 (revisión 1): con una respuesta de más de 4000 caracteres y init failed, el aviso llega entero y todo cabe', async () => {
   process.env.FALSO_AYUDA = AYUDA_REAL;
   process.env.FALSO_MODO = 'stream';
