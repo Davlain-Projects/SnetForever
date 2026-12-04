@@ -19,7 +19,7 @@
     "build:app": "tsc -p app/typescript/tsconfig.strict.json && tsc -p app/typescript/tsconfig.json"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
+    "@types/node": "25.9.12",
     "typescript": "7.0.2"
   }
 }
